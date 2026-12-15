@@ -1,0 +1,21 @@
+# Cordial
+
+A Discord client for Android with its own look: flat, dark and blue, built with Jetpack Compose.
+
+**Heads-up:** Discord's terms don't allow third-party clients. Using Cordial with your account could get it banned.
+
+## What it does
+- Sign in on Discord's own login page inside the app (2FA and captchas work). The token is kept encrypted on the phone.
+- Servers on the left, channels and categories beside them, direct messages and group chats.
+- Messages arrive live over Discord's gateway. Unread dots for channels, servers and DMs.
+- Send, reply, edit and delete your messages, attach files (up to 10 MB), react, and see typing.
+- Markdown: bold, italic, underline, strike, spoilers, code, code blocks, quotes, headings, links, mentions and custom emoji.
+- Images, files, link embeds and a zoomable image viewer.
+
+Not yet: voice, push notifications (needs a background connection, since there are no Google services), threads and forums, sending custom emoji, member list.
+
+## Building
+GitHub Actions builds the APK on every push to `main` and puts it in the `latest` release as `Cordial.apk`.
+Locally: `./gradlew assembleRelease` (JDK 17 and the Android SDK).
+
+The repo has a test signing key (`app/cordial.keystore`) so each build installs over the last one.
