@@ -5,7 +5,7 @@ A Discord client for Android with its own look: flat, dark and blue, built with 
 **Heads-up:** Discord's terms don't allow third-party clients. Using Cordial with your account could get it banned.
 
 ## What it does
-- Sign in on Discord's own login page inside the app (2FA and captchas work). The token is kept encrypted on the phone.
+- Sign in inside the app with email or phone and password, including two-factor codes (authenticator, text or backup code). If Discord asks for a captcha, a small captcha check shows in the app. A token sign-in is there as a fallback.
 - Servers on the left, channels and categories beside them, direct messages and group chats.
 - Messages arrive live over Discord's gateway. Unread dots for channels, servers and DMs.
 - Send, reply, edit and delete your messages, attach files (up to 10 MB), react, and see typing.
