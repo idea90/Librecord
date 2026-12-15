@@ -88,6 +88,8 @@ import io.github.idea90.cordial.data.Markdown
 import io.github.idea90.cordial.data.Message
 import io.github.idea90.cordial.data.Reaction
 import io.github.idea90.cordial.data.Component
+import io.github.idea90.cordial.data.Poll
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.ArrowDropDown
 
 private val normalTypes = setOf(0, 19, 20, 21, 23)
@@ -276,6 +278,8 @@ fun MessageItem(
                     for (st in m.stickers) StickerView(st)
                     if (c.prefs.showEmbeds) for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
                     if (m.components.isNotEmpty()) ComponentsView(c, m, m.components, onOpenImage)
+                    m.forward?.let { f -> ForwardView(c, m, f, onOpenImage) }
+                    m.poll?.let { PollView(c, it) }
                     if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
                     m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                     if (m.failed) {
@@ -417,6 +421,14 @@ private fun SystemLine(m: Message) {
             modifier = Modifier.padding(start = 8.dp),
         )
     }
+}
+
+/** Discord Markdown outside a message, such as a profile's About me. */
+@Composable
+fun MarkdownText(c: DiscordClient, text: String) {
+    val blocks = remember(text) { Markdown.parse(text) }
+    val revealed = remember(text) { mutableStateOf(false) }
+    Column { MarkdownBlocks(c, null, blocks, revealed) }
 }
 
 @Composable
@@ -704,7 +716,109 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
     }
 }
 
+// ---- Forwarded messages and polls ----
+
+@Composable
+private fun ForwardView(c: DiscordClient, m: Message, f: Message, onOpenImage: (String) -> Unit) {
+    val nav = LocalNav.current
+    val from = m.forwardChannelId?.let { c.channel(it) }
+    Row(Modifier.padding(top = 4.dp).fillMaxWidth()) {
+        Column(
+            Modifier.drawBehind {
+                drawRect(Color.Gray.copy(alpha = 0.5f), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
+            }.padding(start = 12.dp)
+        ) {
+            Text(
+                "↪ Forwarded",
+                style = MaterialTheme.typography.labelMedium,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (f.content.isNotBlank()) MessageBody(c, f)
+            for (a in f.attachments) AttachmentView(c, a, f.flags and 8192 != 0, onOpenImage)
+            for (st in f.stickers) StickerView(st)
+            if (c.prefs.showEmbeds) for (e in f.embeds) EmbedView(c, f, e, onOpenImage)
+            if (f.components.isNotEmpty()) ComponentsView(c, f, f.components, onOpenImage)
+            val where = from?.let { if (it.isDm) it.title else "#" + it.name }
+            Text(
+                listOfNotNull(where, Format.stamp(f.timestamp).ifBlank { null }).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp).then(
+                    if (from != null && m.forwardMessageId != null) Modifier.clickable { nav.openMessage(from.id, m.forwardMessageId) } else Modifier
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PollView(c: DiscordClient, p: Poll) {
+    val total = p.answers.sumOf { it.count }
+    val ended = p.finalized || p.expiry?.let { Format.parse(it)?.toInstant()?.isBefore(java.time.Instant.now()) } == true
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.padding(top = 6.dp).widthIn(max = 420.dp).fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(p.question, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (p.multiselect) "Pick one or more" else "Pick one",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val top = p.answers.maxOfOrNull { it.count } ?: 0
+            for (a in p.answers) {
+                val share = if (total > 0) a.count.toFloat() / total else 0f
+                val win = ended && a.count == top && top > 0
+                Box(
+                    Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(if (a.meVoted) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+                ) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (win) 0.35f else 0.18f))
+                        )
+                    }
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val eid = a.emojiId
+                        if (eid != null) AsyncImage(model = Cdn.emoji(eid, false, 48), contentDescription = a.emoji, modifier = Modifier.size(18.dp))
+                        else if (!a.emoji.isNullOrEmpty()) Text(a.emoji)
+                        Text(
+                            a.text, modifier = Modifier.weight(1f).padding(start = if (eid != null || !a.emoji.isNullOrEmpty()) 6.dp else 0.dp),
+                            fontWeight = if (win) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                        Text(
+                            if (total > 0) "${(share * 100).toInt()}%" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            val left = p.expiry?.let { Format.parse(it) }?.let { t ->
+                val mins = java.time.Duration.between(java.time.ZonedDateTime.now(), t).toMinutes()
+                when {
+                    mins >= 60 * 24 -> "${mins / (60 * 24)}d left"
+                    mins >= 60 -> "${mins / 60}h left"
+                    mins > 0 -> "${mins}m left"
+                    else -> null
+                }
+            }
+            Text(
+                listOfNotNull("$total vote" + if (total == 1) "" else "s", if (ended) "Poll closed" else left).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
 // ---- Message components (Components V2 layouts, buttons, menus) ----
+
 
 @Composable
 private fun ComponentsView(c: DiscordClient, m: Message, list: List<Component>, onOpenImage: (String) -> Unit) {

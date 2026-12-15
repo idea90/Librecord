@@ -220,6 +220,11 @@ data class Message(
     /** For a bot's reply to a slash command: who ran it and the command's name. */
     val interactionUser: String? = null,
     val interactionName: String? = null,
+    /** A forwarded message: the copy Discord keeps of the original, and where it came from. */
+    val forward: Message? = null,
+    val forwardChannelId: String? = null,
+    val forwardMessageId: String? = null,
+    val poll: Poll? = null,
 
     /** Message components: Components V2 layouts, buttons and menus. */
     val components: List<Component> = emptyList(),
@@ -274,4 +279,15 @@ data class Component(
     val children: List<Component> = emptyList(),
     val accessory: Component? = null,
     val filename: String? = null,
+)
+
+data class PollAnswer(val id: Int, val text: String, val emoji: String?, val emojiId: String?, val count: Int, val meVoted: Boolean)
+
+data class Poll(
+    val question: String,
+    val answers: List<PollAnswer>,
+    val expiry: String?,
+    val multiselect: Boolean,
+    /** True once Discord has counted every vote. */
+    val finalized: Boolean,
 )

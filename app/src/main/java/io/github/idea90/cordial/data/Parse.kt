@@ -191,8 +191,30 @@ object Parse {
         )
     }
 
+    fun poll(o: JSONObject): Poll {
+        val results = o.optJSONObject("results")
+        val counts = HashMap<Int, Pair<Int, Boolean>>()
+        results?.optJSONArray("answer_counts").mapObjects { a -> counts[a.optInt("id")] = a.optInt("count") to a.optBoolean("me_voted") }
+        return Poll(
+            question = o.optJSONObject("question")?.str("text") ?: "Poll",
+            answers = o.optJSONArray("answers").mapObjects { a ->
+                val media = a.optJSONObject("poll_media") ?: JSONObject()
+                val e = media.optJSONObject("emoji")
+                val id = a.optInt("answer_id")
+                PollAnswer(id, media.optString("text", ""), e?.str("name"), e?.str("id"), counts[id]?.first ?: 0, counts[id]?.second == true)
+            },
+            expiry = o.str("expiry"),
+            multiselect = o.optBoolean("allow_multiselect"),
+            finalized = results?.optBoolean("is_finalized") == true,
+        )
+    }
+
     fun message(o: JSONObject): Message {
         val ref = o.optJSONObject("referenced_message")
+        val msgRef = o.optJSONObject("message_reference")
+        // Reference type 1 is a forward, not a reply.
+        val forwarded = msgRef?.optInt("type", 0) == 1
+        val snapshot = o.optJSONArray("message_snapshots")?.optJSONObject(0)?.optJSONObject("message")
         return Message(
             id = o.optString("id"),
             channelId = o.optString("channel_id"),
@@ -205,8 +227,17 @@ object Parse {
             reactions = o.optJSONArray("reactions").mapObjects { reaction(it) },
             mentions = o.optJSONArray("mentions").mapObjects { user(it) },
             referenced = ref?.let { message(it) },
-            referencedId = o.optJSONObject("message_reference")?.str("message_id"),
-            referenceDeleted = o.has("referenced_message") && o.isNull("referenced_message"),
+            referencedId = if (forwarded) null else msgRef?.str("message_id"),
+            referenceDeleted = !forwarded && o.has("referenced_message") && o.isNull("referenced_message"),
+            forward = snapshot?.let { s ->
+                if (!s.has("channel_id")) s.put("channel_id", msgRef?.str("channel_id") ?: o.optString("channel_id"))
+                if (!s.has("id")) s.put("id", msgRef?.str("message_id") ?: (o.optString("id") + "f"))
+                message(s)
+            },
+            forwardChannelId = if (forwarded) msgRef?.str("channel_id") else null,
+            forwardMessageId = if (forwarded) msgRef?.str("message_id") else null,
+            poll = o.optJSONObject("poll")?.let { poll(it) },
+
             interactionUser = (o.optJSONObject("interaction_metadata") ?: o.optJSONObject("interaction"))
                 ?.optJSONObject("user")?.let { u -> u.str("global_name") ?: u.str("username") },
             interactionName = o.optJSONObject("interaction")?.str("name")

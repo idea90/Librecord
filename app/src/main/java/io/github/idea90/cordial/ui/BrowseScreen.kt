@@ -658,7 +658,8 @@ private fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, onGuildMenu: () ->
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            cat.name.lowercase().replaceFirstChar { it.uppercase() },
+                            // Sentence case for ALL-CAPS names; others keep their own casing.
+                            if (cat.name == cat.name.uppercase()) cat.name.lowercase().replaceFirstChar { it.uppercase() } else cat.name,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

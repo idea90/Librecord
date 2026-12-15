@@ -129,6 +129,8 @@ fun plainMentions(text: String, m: io.github.idea90.cordial.data.Message?, c: io
 fun previewText(m: io.github.idea90.cordial.data.Message, c: io.github.idea90.cordial.data.DiscordClient? = null): String {
     val text = plainMentions(m.content, m, c).trim()
     if (text.isNotEmpty()) return text
+    m.poll?.let { return "Poll: " + it.question }
+    m.forward?.let { return "Forwarded: " + previewText(it, c) }
     if (m.flags and 8192 != 0) return "Voice message"
     if (m.stickers.isNotEmpty()) return "Sticker: ${m.stickers.first().name}"
     val a = m.attachments.firstOrNull()

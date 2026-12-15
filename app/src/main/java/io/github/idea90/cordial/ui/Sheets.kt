@@ -123,7 +123,11 @@ private val levelNames = listOf("All messages", "Only @mentions", "Nothing")
 
 @Composable
 fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
-    val g = c.guild(guildId) ?: run { onClose(); return }
+    val g = c.guild(guildId) ?: run {
+        // Gone (left the server, signed out): close after this frame, not during it.
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     val nav = LocalNav.current
     val settings = c.settingsFor(guildId)
     val folder = c.prefs.folders.firstOrNull { guildId in it.guildIds }
@@ -223,7 +227,11 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
 @Composable
 fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
     val nav = LocalNav.current
-    val me = c.me ?: run { onClose(); return }
+    val me = c.me ?: run {
+        // Gone (left the server, signed out): close after this frame, not during it.
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     var custom by remember { mutableStateOf(c.prefs.customStatus) }
     var confirmOut by remember { mutableStateOf(false) }
     AppSheet(onClose) {
@@ -315,7 +323,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
             val up = o.optJSONObject("user_profile")
             val gmp = o.optJSONObject("guild_member_profile")
             val gm = o.optJSONObject("guild_member")
-            val user = Parse.user(u)
+            val user = if (u.has("id")) Parse.user(u) else c.user(userId) ?: Parse.user(u)
             val bannerHash = up?.optString("banner")?.takeIf { it.isNotBlank() && it != "null" }
                 ?: u.optString("banner").takeIf { it.isNotBlank() && it != "null" }
             val mutual = Parse.run { o.optJSONArray("mutual_guilds").mapObjects { m -> m.optString("id") to m.str("nick") } }
@@ -376,7 +384,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
             }
             d?.bio?.let { bio ->
                 SheetLabelInline("About me")
-                Text(bio)
+                MarkdownText(c, bio)
             }
             val roleIds = d?.roles?.ifEmpty { null } ?: c.member(guildId, userId)?.roles.orEmpty()
             val g = c.guild(guildId)
@@ -445,7 +453,11 @@ private fun SheetLabelInline(text: String) {
 
 @Composable
 fun ServerInfoSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
-    val g = c.guild(guildId) ?: run { onClose(); return }
+    val g = c.guild(guildId) ?: run {
+        // Gone (left the server, signed out): close after this frame, not during it.
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
