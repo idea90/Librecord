@@ -280,6 +280,21 @@ fun MessageItem(
                     if (m.components.isNotEmpty()) ComponentsView(c, m, m.components, onOpenImage)
                     m.forward?.let { f -> ForwardView(c, m, f, onOpenImage) }
                     m.poll?.let { PollView(c, it) }
+                    if (m.content.all { it.isWhitespace() || Character.getType(it) == Character.FORMAT.toInt() } && m.attachments.isEmpty()
+ && m.stickers.isEmpty() && m.embeds.isEmpty() &&
+                        m.components.isEmpty() && m.forward == null && m.poll == null
+                    ) {
+                        Text(
+                            when {
+                                m.flags and 128 != 0 -> "$name is thinking…"
+                                m.raw != null -> "Cordial can't show this message yet. Press and hold it to copy its data."
+                                else -> "Cordial can't show this message yet."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontStyle = FontStyle.Italic,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
                     m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                     if (m.failed) {
@@ -502,6 +517,8 @@ private fun RichText(
         spans.count { it is Markdown.Span.Emoji } <= 27
     val emojiSize = if (jumbo) 2.4.em else 1.35.em
     val inline = HashMap<String, InlineTextContent>()
+    @Suppress("UNUSED_VARIABLE") val rev = c.usersRevision
+    val missing = ArrayList<String>()
 
     val text: AnnotatedString = buildAnnotatedString {
         spans.forEachIndexed { index, s ->
@@ -542,7 +559,8 @@ private fun RichText(
                 is Markdown.Span.UserMention -> {
                     val name = c.user(s.id)?.displayName
                         ?: m?.mentions?.firstOrNull { it.id == s.id }?.displayName
-                        ?: "unknown-user"
+                        ?: run { missing.add(s.id); "unknown-user" }
+
                     put("@$name", mentionStyle)
                 }
                 is Markdown.Span.ChannelMention -> put("#" + (c.channel(s.id)?.title ?: "unknown"), mentionStyle)
@@ -569,11 +587,17 @@ private fun RichText(
             }
         }
     }
+    if (missing.isNotEmpty()) {
+        val gid = m?.guildId ?: m?.channelId?.let { c.channel(it)?.guildId }
+        val ids = missing.toList()
+        androidx.compose.runtime.LaunchedEffect(gid, ids) { ids.forEach { c.resolveUser(gid, it) } }
+    }
     Text(text, style = style, inlineContent = inline)
 }
 
 @Composable
-private fun AttachmentView(c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) {
+private fun AttachmentView(
+c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) {
     val uri = LocalUriHandler.current
     val ratioOf = { w: Int?, h: Int? -> if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2.5f) else 1.5f }
     if (a.isVideo && a.url.isNotEmpty()) {

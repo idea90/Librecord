@@ -220,6 +220,9 @@ data class Message(
     /** For a bot's reply to a slash command: who ran it and the command's name. */
     val interactionUser: String? = null,
     val interactionName: String? = null,
+    /** The message as Discord sent it, kept for bot messages so it can be copied when it doesn't show right. */
+    val raw: String? = null,
+
     /** A forwarded message: the copy Discord keeps of the original, and where it came from. */
     val forward: Message? = null,
     val forwardChannelId: String? = null,

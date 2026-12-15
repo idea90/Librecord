@@ -545,6 +545,13 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             if (m.content.isNotEmpty()) {
                 item("Copy text", Icons2.Copy) { clipboard.setText(AnnotatedString(m.content)) }
             }
+            m.raw?.let { raw ->
+                item("Copy message data", Icons2.Copy) {
+                    clipboard.setText(AnnotatedString(raw))
+                    c.notice = "Message data copied."
+                }
+            }
+
             for (a in m.attachments.take(4)) {
                 item("Save ${a.filename}", Icons2.Download) {
                     c.notice = if (saveFile(context, a.url, a.filename, a.isImage)) "Saving ${a.filename}." else "Couldn't save that file."

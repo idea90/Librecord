@@ -94,6 +94,30 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     private val messageLists = HashMap<String, SnapshotStateList<Message>>()
     private val users = HashMap<String, User>()
+    /** Goes up when people arrive from a member lookup, so names drawn as unknown are drawn again. */
+    var usersRevision by mutableStateOf(0)
+        private set
+    private val askedMembers = HashSet<String>()
+    private val pendingMembers = HashMap<String, MutableSet<String>>()
+    private var memberFlush: Job? = null
+
+    /** Asks Discord who a mentioned person is, when they aren't known yet. Requests are batched. */
+    fun resolveUser(guildId: String?, userId: String) {
+        if (guildId == null || users.containsKey(userId) || !userId.all { it.isDigit() }) return
+        if (!askedMembers.add("$guildId:$userId")) return
+        pendingMembers.getOrPut(guildId) { HashSet() }.add(userId)
+        if (memberFlush?.isActive == true) return
+        memberFlush = scope.launch {
+            delay(400)
+            val batch = pendingMembers.toMap().mapValues { it.value.toList() }
+            pendingMembers.clear()
+            for ((gid, ids) in batch) for (chunk in ids.chunked(100)) {
+                gateway?.sendOp(
+                    8, JSONObject().put("guild_id", gid).put("user_ids", JSONArray(chunk)).put("presences", false),
+                )
+            }
+        }
+    }
     private val memberItems = HashMap<String, ArrayList<MemberRow?>>()
     private val memberSub = HashMap<String, String>()
 
@@ -941,7 +965,21 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val stickers = d.optJSONArray("stickers").mapObjects { Parse.sticker(it, gid) }
                 scope.launch { updateGuild(gid) { it.copy(stickers = stickers) } }
             }
+            "GUILD_MEMBERS_CHUNK" -> {
+                val gid = d.optString("guild_id")
+                val found = d.optJSONArray("members").mapObjects { o ->
+                    o.optJSONObject("user")?.let { Parse.user(it) }?.let { u -> Triple(u, Parse.member(o), u.id) }
+                }
+                scope.launch {
+                    for ((u, info, uid) in found) {
+                        users[uid] = u
+                        if (info != null) members["$gid:$uid"] = info
+                    }
+                    if (found.isNotEmpty()) usersRevision++
+                }
+            }
             "GUILD_MEMBER_UPDATE" -> {
+
                 val myId = me?.id
                 val gid = d.optString("guild_id")
                 val uid = d.optJSONObject("user")?.optString("id") ?: return
@@ -1019,7 +1057,10 @@ class DiscordClient(context: Context, val userAgent: String) {
                         member = full.member ?: old.member,
                         referenceDeleted = full.referenceDeleted || (full.referenced == null && old.referenceDeleted),
                         components = comps ?: old.components,
-                    ) ?: old.copy(embeds = embeds ?: old.embeds, components = comps ?: old.components)
+                        interactionName = full.interactionName ?: old.interactionName,
+                        interactionUser = full.interactionUser ?: old.interactionUser,
+                    ) ?: old.copy
+(embeds = embeds ?: old.embeds, components = comps ?: old.components)
 
                 }
             }

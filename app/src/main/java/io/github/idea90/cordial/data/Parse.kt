@@ -244,6 +244,8 @@ object Parse {
                 ?: o.optJSONObject("interaction_metadata")?.str("name"),
 
             components = o.optJSONArray("components").mapObjects { component(it) },
+            raw = if (o.optJSONObject("author")?.optBoolean("bot") == true) o.toString().takeIf { it.length <= 60_000 } else null,
+
             type = o.optInt("type"),
             nonce = o.str("nonce"),
             stickers = o.optJSONArray("sticker_items").mapObjects { st ->
