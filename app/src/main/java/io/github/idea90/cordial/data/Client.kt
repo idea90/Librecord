@@ -1059,8 +1059,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                         components = comps ?: old.components,
                         interactionName = full.interactionName ?: old.interactionName,
                         interactionUser = full.interactionUser ?: old.interactionUser,
-                    ) ?: old.copy
-(embeds = embeds ?: old.embeds, components = comps ?: old.components)
+                    ) ?: old.copy(embeds = embeds ?: old.embeds, components = comps ?: old.components)
 
                 }
             }
