@@ -395,21 +395,23 @@ private fun ServersPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onGui
             onAccount = onAccount,
             me = c.me,
         )
-        ServerRow(c, nav, onGuildMenu)
-        Surface(
-            Modifier.fillMaxSize().padding(horizontal = 8.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        ) {
-            if (g == null) CenterNote("Pick a server above.")
-            else ChannelList(c, g, nav, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
+        Row(Modifier.fillMaxSize()) {
+            ServerRail(c, nav, onGuildMenu)
+            Surface(
+                Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                if (g == null) CenterNote("Pick a server on the left.")
+                else ChannelList(c, g, nav, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
+            }
         }
     }
 }
 
-/** Servers side by side with their names under them. Long-press and drag to reorder; long-press alone for options. */
+/** Servers in a column down the left side. Long-press and drag to reorder; long-press alone for options. */
 @Composable
-private fun ServerRow(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit) {
+private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit) {
     val listState = rememberLazyListState()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val dragList = remember { mutableStateListOf<RailEntry>() }
@@ -419,18 +421,19 @@ private fun ServerRow(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit)
     val entries: List<RailEntry> = if (dragKey != null) dragList else c.railEntries()
     val onPlace: (String) -> Unit = { nav.place = it }
 
-    LazyRow(
-        Modifier.fillMaxWidth(),
+    androidx.compose.foundation.lazy.LazyColumn(
+        Modifier.width(72.dp).fillMaxHeight(),
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         items(entries, key = { railKey(it) }) { e ->
             val dragging = dragKey == e.key
             val dragMod = Modifier
                 .zIndex(if (dragging) 1f else 0f)
                 .graphicsLayer {
-                    translationX = if (dragging) dragOffset else 0f
+                    translationY = if (dragging) dragOffset else 0f
                     scaleX = if (dragging) 1.08f else 1f
                     scaleY = if (dragging) 1.08f else 1f
                 }
@@ -442,8 +445,8 @@ private fun ServerRow(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit)
                         },
                         onDrag = { change, amount ->
                             change.consume()
-                            dragOffset += amount.x
-                            dragMoved += abs(amount.x)
+                            dragOffset += amount.y
+                            dragMoved += abs(amount.y)
                             val info = listState.layoutInfo.visibleItemsInfo
                             val cur = info.firstOrNull { it.key == railKey(e) } ?: return@detectDragGesturesAfterLongPress
                             val center = cur.offset + dragOffset + cur.size / 2f
@@ -496,14 +499,19 @@ private fun ServerTile(
     val corners = LocalLook.current.serverCorners
     val corner by animateDpAsState(if (selected) corners.second else corners.first, label = "corner")
     val shape = RoundedCornerShape(corner)
-    Column(
-        Modifier.width(68.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 4.dp)
+    Box(
+        Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = name, onClick = onClick).padding(vertical = 4.dp)
             .alpha(if (muted && !selected) 0.5f else 1f),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
+        // A short bar on the left edge marks the open server.
+        if (selected) Box(
+            Modifier.align(Alignment.CenterStart).width(4.dp).height(28.dp)
+                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(MaterialTheme.colorScheme.primary)
+        )
         Box {
             Box(
-                Modifier.size(60.dp)
+                Modifier.size(52.dp)
                     .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(corner + 2.dp)) else Modifier)
                     .padding(2.dp),
                 contentAlignment = Alignment.Center,
@@ -511,15 +519,6 @@ private fun ServerTile(
             if (mentions > 0) CountBadge(mentions, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp))
             else if (unread && !muted) Dot(Modifier.align(Alignment.TopEnd).offset(x = 2.dp), 10.dp)
         }
-        Text(
-            name,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected || unread) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected || unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
-        )
     }
 }
 
@@ -532,7 +531,7 @@ private fun ServerChip(c: DiscordClient, g: Guild, selected: Boolean, onPlace: (
         mentions = c.guildMentions(g),
         muted = c.isGuildMuted(g.id),
         onClick = { onPlace(g.id) },
-    ) { shape -> IconOrInitials(Cdn.guildIcon(g), g.name, 56.dp, shape) }
+    ) { shape -> IconOrInitials(Cdn.guildIcon(g), g.name, 48.dp, shape) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -549,9 +548,9 @@ private fun FolderChip(
     val tint = e.folder.color?.let { Color(0xFF000000 or (it.toLong() and 0xFFFFFF)) } ?: MaterialTheme.colorScheme.primary
     val anyUnread = e.guilds.any { c.guildUnread(it) }
     val mentions = e.guilds.sumOf { c.guildMentions(it) }
-    Row(
+    Column(
         Modifier.clip(RoundedCornerShape(20.dp)).background(if (open) tint.copy(alpha = 0.16f) else Color.Transparent),
-        verticalAlignment = Alignment.Top,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ServerTile(
             name = e.folder.name.ifBlank { "Folder" },
@@ -561,14 +560,14 @@ private fun FolderChip(
             muted = false,
             onClick = onToggle,
         ) { shape ->
-            Box(Modifier.size(56.dp).clip(shape).background(tint.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(shape).background(tint.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
                 if (open) {
                     Icon(Icons2.Folder, contentDescription = null, tint = tint)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         e.guilds.take(4).chunked(2).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                row.forEach { g -> IconOrInitials(Cdn.guildIcon(g, 32), g.name, 20.dp, RoundedCornerShape(6.dp)) }
+                                row.forEach { g -> IconOrInitials(Cdn.guildIcon(g, 32), g.name, 17.dp, RoundedCornerShape(5.dp)) }
                             }
                         }
                     }
