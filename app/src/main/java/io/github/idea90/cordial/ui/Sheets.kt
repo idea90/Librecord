@@ -1,7 +1,13 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package io.github.idea90.cordial.ui
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,7 +136,7 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         }
         SheetItem("Mark as read") { c.markGuildRead(g); onClose() }
         SheetItem("Server info and invite") { nav.serverInfo = guildId; onClose() }
-        SheetItem("Search messages", androidx.compose.material.icons.Icons.Filled.Search) { nav.place = guildId; nav.push("search/$guildId"); onClose() }
+        SheetItem("Search messages", Icons.Filled.Search) { nav.place = guildId; nav.push("search/$guildId"); onClose() }
         val firstText = c.visibleChannels(g).filter { it.type == ChannelType.TEXT }.minByOrNull { it.position }
         if (firstText != null) SheetItem("Members", Icons2.People) { nav.push("members/${firstText.id}"); onClose() }
         val muted = settings?.muted == true
@@ -260,9 +266,9 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
                 modifier = Modifier.clickable(enabled = !current) { c.switchAccount(acc); onClose() },
             )
         }
-        SheetItem("Add an account", androidx.compose.material.icons.Icons.Filled.Add) { c.addingAccount = true; onClose() }
+        SheetItem("Add an account", Icons.Filled.Add) { c.addingAccount = true; onClose() }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        SheetItem("Settings", androidx.compose.material.icons.Icons.Filled.Settings) { nav.push("settings"); onClose() }
+        SheetItem("Settings", Icons.Filled.Settings) { nav.push("settings"); onClose() }
         SheetItem("Sign out of ${me.displayName}", color = MaterialTheme.colorScheme.error) { confirmOut = true }
     }
     if (confirmOut) {
