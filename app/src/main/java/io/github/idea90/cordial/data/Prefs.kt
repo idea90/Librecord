@@ -49,25 +49,25 @@ class Prefs(context: Context) {
     var foldersFromDiscord by mutableStateOf(sp.getBoolean("folders_from_discord", true))
         private set
 
-    fun setNotifications(v: Boolean) { notifications = v; sp.edit().putBoolean("notifications", v).apply() }
-    fun setNotifySound(v: Boolean) { notifySound = v; sp.edit().putBoolean("notify_sound", v).apply() }
-    fun setTheme(v: String) { theme = v; sp.edit().putString("theme", v).apply() }
-    fun setAmoled(v: Boolean) { amoled = v; sp.edit().putBoolean("amoled", v).apply() }
-    fun setTextScale(v: Float) { textScale = v; sp.edit().putFloat("text_scale", v).apply() }
-    fun setCompact(v: Boolean) { compact = v; sp.edit().putBoolean("compact", v).apply() }
-    fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
-    fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }
-    fun setAutoplayGifs(v: Boolean) { autoplayGifs = v; sp.edit().putBoolean("autoplay_gifs", v).apply() }
-    fun setHideNsfw(v: Boolean) { hideNsfw = v; sp.edit().putBoolean("hide_nsfw", v).apply() }
-    fun setStatus(v: String) { status = v; sp.edit().putString("status", v).apply() }
-    fun setCustomStatus(v: String) { customStatus = v; sp.edit().putString("custom_status", v).apply() }
+    @JvmName("changeNotifications") fun setNotifications(v: Boolean) { notifications = v; sp.edit().putBoolean("notifications", v).apply() }
+    @JvmName("changeNotifySound") fun setNotifySound(v: Boolean) { notifySound = v; sp.edit().putBoolean("notify_sound", v).apply() }
+    @JvmName("changeTheme") fun setTheme(v: String) { theme = v; sp.edit().putString("theme", v).apply() }
+    @JvmName("changeAmoled") fun setAmoled(v: Boolean) { amoled = v; sp.edit().putBoolean("amoled", v).apply() }
+    @JvmName("changeTextScale") fun setTextScale(v: Float) { textScale = v; sp.edit().putFloat("text_scale", v).apply() }
+    @JvmName("changeCompact") fun setCompact(v: Boolean) { compact = v; sp.edit().putBoolean("compact", v).apply() }
+    @JvmName("changeSendTyping") fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
+    @JvmName("changeShowEmbeds") fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }
+    @JvmName("changeAutoplayGifs") fun setAutoplayGifs(v: Boolean) { autoplayGifs = v; sp.edit().putBoolean("autoplay_gifs", v).apply() }
+    @JvmName("changeHideNsfw") fun setHideNsfw(v: Boolean) { hideNsfw = v; sp.edit().putBoolean("hide_nsfw", v).apply() }
+    @JvmName("changeStatus") fun setStatus(v: String) { status = v; sp.edit().putString("status", v).apply() }
+    @JvmName("changeCustomStatus") fun setCustomStatus(v: String) { customStatus = v; sp.edit().putString("custom_status", v).apply() }
 
-    fun setServerOrder(ids: List<String>) {
+    @JvmName("changeServerOrder") fun setServerOrder(ids: List<String>) {
         serverOrder = ids
         sp.edit().putString("server_order", JSONArray(ids).toString()).apply()
     }
 
-    fun setFolders(list: List<Folder>, fromDiscord: Boolean = false) {
+    @JvmName("changeFolders") fun setFolders(list: List<Folder>, fromDiscord: Boolean = false) {
         folders = list
         foldersFromDiscord = fromDiscord
         val a = JSONArray()
