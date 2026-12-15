@@ -44,6 +44,20 @@ object Format {
         }
     }
 
+    /** When a message was sent, from its id: the time today, the weekday this week, else the date. */
+    fun idTime(id: String): String {
+        val ms = (id.toLongOrNull() ?: return "") ushr 22
+        val t = java.time.Instant.ofEpochMilli(ms + 1420070400000L).atZone(ZoneId.systemDefault())
+        val today = LocalDate.now()
+        val d = t.toLocalDate()
+        return when {
+            d == today -> t.format(time)
+            d.isAfter(today.minusDays(7)) -> t.format(DateTimeFormatter.ofPattern("EEE"))
+            d.year == today.year -> t.format(DateTimeFormatter.ofPattern("MMM d"))
+            else -> t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+        }
+    }
+
     fun sameDay(a: String, b: String): Boolean = parse(a)?.toLocalDate() == parse(b)?.toLocalDate()
 
     fun minutesApart(a: String, b: String): Long {

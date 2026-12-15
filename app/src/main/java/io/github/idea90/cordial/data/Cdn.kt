@@ -23,6 +23,11 @@ object Cdn {
         "$BASE/icons/${g.id}/$it.$ext?size=$size"
     }
 
+    fun guildBanner(g: Guild, size: Int = 600): String? = g.banner?.let {
+        val ext = if (it.startsWith("a_")) "gif" else "png"
+        "$BASE/banners/${g.id}/$it.$ext?size=$size"
+    }
+
     fun groupIcon(c: Channel): String? = c.icon?.let { "$BASE/channel-icons/${c.id}/$it.png?size=64" }
 
     fun emoji(id: String, animated: Boolean, size: Int = 48): String =

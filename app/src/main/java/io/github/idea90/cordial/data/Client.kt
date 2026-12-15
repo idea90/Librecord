@@ -313,6 +313,9 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     fun friends(): List<Relationship> = relationships.filter { it.type == 1 }.sortedBy { it.user.displayName.lowercase() }
 
+    /** Online members of a server, once its member list has loaded. */
+    fun onlineCount(guildId: String): Int? = memberLists[guildId]?.online
+
     fun voiceIn(channelId: String): List<VoiceState> = voiceStates.values.filter { it.channelId == channelId }
 
     /** Servers and folders in the order you set, or Discord's order. */

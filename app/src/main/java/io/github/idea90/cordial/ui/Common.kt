@@ -141,7 +141,6 @@ fun BackBar(title: String, subtitle: String? = null, onBack: () -> Unit, actions
             actions = actions,
             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
         )
-        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

@@ -2,6 +2,7 @@ package io.github.idea90.cordial.ui
 
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -17,6 +18,10 @@ import io.github.idea90.cordial.data.DiscordClient
 class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, private val external: UriHandler) {
     /** The server shown in the lists, or "@me" for direct messages. */
     var place by mutableStateOf("@me")
+    /** The server last shown, so the Servers tab opens where you left it. */
+    var lastGuild by mutableStateOf<String?>(null)
+    /** The channel last opened in each server, highlighted in its list. */
+    val lastChannel = mutableStateMapOf<String, String>()
     /** A profile sheet: user id and the server it was opened from. */
     var profile by mutableStateOf<Pair<String, String?>?>(null)
     /** A server info sheet. */
@@ -44,6 +49,7 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
             return
         }
         ch.guildId?.let { place = it }
+        ch.guildId?.let { gid -> if (!ch.isForum && ch.type != ChannelType.VOICE && ch.type != ChannelType.STAGE) lastChannel[gid] = ch.parentId?.takeIf { ch.isThread } ?: ch.id }
         when {
             ch.isForum -> push("forum/$id")
             ch.type == ChannelType.VOICE || ch.type == ChannelType.STAGE ->

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -306,7 +306,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                             val sub = when {
                                 channel?.type == ChannelType.DM -> channel.recipients.firstOrNull()?.let { statusLabel(c.presence[it.id]) + (c.customStatus[it.id]?.let { s -> " · $s" } ?: "") }
                                 channel?.isThread == true -> channel.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
-                                else -> channel?.topic
+                                else -> channel?.topic?.takeIf { it.isNotBlank() } ?: c.guild(channel?.guildId)?.name
                             }
                             if (!sub.isNullOrBlank()) {
                                 Text(
@@ -333,7 +333,6 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
             }
         },
@@ -615,7 +614,7 @@ private fun Composer(
     onRemoveUpload: (Upload) -> Unit,
     onSend: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (replyTo != null || editing != null) {
                 Row(
@@ -654,34 +653,42 @@ private fun Composer(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val empty = text.isBlank() && uploads.isEmpty()
+                val round = MaterialTheme.colorScheme.surfaceContainerHigh
                 if (editing == null && canAttach) {
                     IconButton(
                         onClick = onAttach,
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = round),
+                        modifier = Modifier.size(48.dp),
                     ) { Icon(Icons.Filled.Add, contentDescription = "Attach files") }
-                    if (empty) IconButton(onClick = onCamera) { Icon(Icons2.Camera, contentDescription = "Take a photo") }
                 }
                 TextField(
                     value = text,
                     onValueChange = onText,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 6,
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     trailingIcon = {
-                        IconButton(onClick = onEmoji) { Icon(Icons2.Emoji, contentDescription = "Emoji, GIFs and stickers") }
+                        Row {
+                            if (empty && editing == null && canAttach) {
+                                IconButton(onClick = onCamera) { Icon(Icons2.Camera, contentDescription = "Take a photo") }
+                            }
+                            IconButton(onClick = onEmoji) { Icon(Icons2.Emoji, contentDescription = "Emoji, GIFs and stickers") }
+                        }
                     },
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedContainerColor = round,
+                        unfocusedContainerColor = round,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 )
+                val sendShape = RoundedCornerShape(16.dp)
                 if (empty && editing == null && canAttach) {
                     IconButton(
                         onClick = onMic,
@@ -689,6 +696,7 @@ private fun Composer(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
+                        modifier = Modifier.size(48.dp).clip(sendShape),
                     ) { Icon(Icons2.Mic, contentDescription = "Record a voice message") }
                 } else {
                     IconButton(
@@ -697,8 +705,9 @@ private fun Composer(
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            disabledContainerColor = round,
                         ),
+                        modifier = Modifier.size(48.dp).clip(sendShape),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save" else "Send")
                     }
