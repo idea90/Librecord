@@ -55,13 +55,27 @@ data class Channel(
     val recipients: List<User> = emptyList(),
     val overwrites: List<Overwrite> = emptyList(),
     val icon: String? = null,
+    val nsfw: Boolean = false,
+    /** Threads: who started it, whether it's archived, and the forum tags on it. */
+    val ownerId: String? = null,
+    val archived: Boolean = false,
+    val appliedTags: List<String> = emptyList(),
+    val messageCount: Int = 0,
+    /** Forums: the tags people can put on posts. */
+    val availableTags: List<ForumTag> = emptyList(),
 ) {
     val isDm: Boolean get() = type == ChannelType.DM || type == ChannelType.GROUP_DM
+
+    val isThread: Boolean
+        get() = type == ChannelType.PUBLIC_THREAD || type == ChannelType.PRIVATE_THREAD ||
+            type == ChannelType.ANNOUNCEMENT_THREAD
+
+    val isForum: Boolean get() = type == ChannelType.FORUM || type == 16
 
     /** Channels you can open and chat in. */
     val isChattable: Boolean
         get() = type == ChannelType.TEXT || type == ChannelType.ANNOUNCEMENT ||
-            type == ChannelType.VOICE || type == ChannelType.STAGE || isDm
+            type == ChannelType.VOICE || type == ChannelType.STAGE || isDm || isThread
 
     /** What to show as the channel's name, also for DMs that have none. */
     val title: String
@@ -81,7 +95,56 @@ data class Guild(
     val channels: List<Channel>,
     /** Role ids of the signed-in user in this server, null when unknown. */
     val myRoles: List<String>?,
+    val emojis: List<GuildEmoji> = emptyList(),
+    val stickers: List<Sticker> = emptyList(),
+    /** Active threads you can see. */
+    val threads: List<Channel> = emptyList(),
+    val description: String? = null,
+    val banner: String? = null,
+    val memberCount: Int = 0,
+    val boosts: Int = 0,
+    val defaultNotifications: Int = 0,
 )
+
+data class ForumTag(val id: String, val name: String, val emojiName: String?, val emojiId: String?)
+
+data class GuildEmoji(val id: String, val name: String, val animated: Boolean, val guildId: String) {
+    /** How the emoji is written in a message. */
+    val code: String get() = if (animated) "<a:$name:$id>" else "<:$name:$id>"
+}
+
+data class Sticker(val id: String, val name: String, val formatType: Int, val guildId: String?) {
+    /** 3 is Lottie, which this app can't draw. */
+    val drawable: Boolean get() = formatType != 3
+}
+
+/** A sticker as it appears on a message. */
+data class StickerItem(val id: String, val name: String, val formatType: Int)
+
+data class Relationship(
+    val id: String,
+    /** 1 friend, 2 blocked, 3 incoming request, 4 outgoing request */
+    val type: Int,
+    val user: User,
+    val nickname: String? = null,
+)
+
+/** Someone's nickname and roles in one server. */
+data class MemberInfo(val nick: String?, val roles: List<String>, val avatar: String? = null)
+
+/** Notification settings for a server (guildId null = direct messages). */
+data class GuildSettings(
+    val guildId: String?,
+    val muted: Boolean = false,
+    /** 0 all messages, 1 only mentions, 2 nothing, 3 server default */
+    val level: Int = 3,
+    val suppressEveryone: Boolean = false,
+    val channels: Map<String, ChannelSettings> = emptyMap(),
+)
+
+data class ChannelSettings(val muted: Boolean = false, val level: Int = 3)
+
+data class VoiceState(val userId: String, val channelId: String, val selfMute: Boolean, val selfDeaf: Boolean)
 
 data class Attachment(
     val id: String,
@@ -92,7 +155,12 @@ data class Attachment(
     val contentType: String?,
     val width: Int?,
     val height: Int?,
+    val durationSecs: Double? = null,
+    val waveform: String? = null,
 ) {
+    val isVideo: Boolean get() = contentType?.startsWith("video/") == true
+    val isAudio: Boolean get() = contentType?.startsWith("audio/") == true || durationSecs != null
+
     val isImage: Boolean
         get() = contentType?.startsWith("image/") == true ||
             (width != null && filename.substringAfterLast('.', "").lowercase() in
@@ -109,7 +177,19 @@ data class Embed(
     val imageUrl: String?,
     val thumbnailUrl: String?,
     val type: String?,
-)
+    val videoUrl: String? = null,
+    val providerUrl: String? = null,
+    val fields: List<Pair<String, String>> = emptyList(),
+    val footer: String? = null,
+) {
+    /** A YouTube video id when the embed is a YouTube video. */
+    val youtubeId: String?
+        get() {
+            val u = url ?: return null
+            Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{6,})""").find(u)?.let { return it.groupValues[1] }
+            return null
+        }
+}
 
 data class Reaction(
     val name: String,
@@ -137,6 +217,16 @@ data class Message(
     val referencedId: String? = null,
     val type: Int = 0,
     val nonce: String? = null,
+    val stickers: List<StickerItem> = emptyList(),
+    val flags: Int = 0,
+    val mentionEveryone: Boolean = false,
+    val mentionRoles: List<String> = emptyList(),
+    val guildId: String? = null,
+    /** The thread started from this message, if any. */
+    val thread: Channel? = null,
+    val pinned: Boolean = false,
+    /** The author's nickname and roles in the server, when Discord sent them. */
+    val member: MemberInfo? = null,
     /** True while a message you sent is still on its way. */
     val pending: Boolean = false,
     /** True when sending it failed. */

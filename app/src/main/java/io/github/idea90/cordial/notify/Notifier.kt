@@ -1,0 +1,187 @@
+package io.github.idea90.cordial.notify
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.graphics.drawable.IconCompat
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.transform.CircleCropTransformation
+import io.github.idea90.cordial.R
+import io.github.idea90.cordial.data.Cdn
+import io.github.idea90.cordial.data.Channel
+import io.github.idea90.cordial.data.DiscordClient
+import io.github.idea90.cordial.data.Message
+import io.github.idea90.cordial.data.User
+import io.github.idea90.cordial.ui.MainActivity
+import io.github.idea90.cordial.ui.previewText
+import kotlinx.coroutines.launch
+
+/** Shows a notification per channel, with the last few messages, a reply box and Mark as read. */
+class Notifier(private val context: Context, private val client: DiscordClient) {
+    private val nm = NotificationManagerCompat.from(context)
+    private val lines = HashMap<String, ArrayList<Line>>()
+    private val icons = HashMap<String, IconCompat?>()
+
+    private class Line(val text: String, val time: Long, val user: User?)
+
+    init {
+        val sys = context.getSystemService(NotificationManager::class.java)
+        sys.createNotificationChannel(
+            NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Direct messages, mentions and channels you follow"
+            }
+        )
+        sys.createNotificationChannel(
+            NotificationChannel(CH_QUIET, "Messages (silent)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Used when sound is turned off in Cordial's settings"
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
+        sys.createNotificationChannel(
+            NotificationChannel(CH_SERVICE, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Keeps Cordial connected so messages arrive"
+                setShowBadge(false)
+            }
+        )
+    }
+
+    fun show(m: Message, ch: Channel) {
+        val list = lines.getOrPut(ch.id) { ArrayList() }
+        list.add(Line(previewText(m), System.currentTimeMillis(), m.author))
+        while (list.size > 7) list.removeAt(0)
+        val key = m.author.id
+        if (icons.containsKey(key)) {
+            post(ch, alert = true)
+        } else {
+            client.scope.launch {
+                icons[key] = loadIcon(Cdn.avatar(m.author, 128))
+                post(ch, alert = true)
+            }
+        }
+    }
+
+    /** Adds your own reply under the others, without sound. */
+    fun addOwnReply(channelId: String, text: String) {
+        val ch = client.channel(channelId) ?: return
+        val list = lines[channelId] ?: return
+        list.add(Line(text, System.currentTimeMillis(), null))
+        post(ch, alert = false)
+    }
+
+    fun cancel(channelId: String) {
+        if (lines.remove(channelId) != null) nm.cancel(channelId, ID_MESSAGE)
+    }
+
+    fun cancelAll() {
+        lines.keys.toList().forEach { nm.cancel(it, ID_MESSAGE) }
+        lines.clear()
+    }
+
+    private suspend fun loadIcon(url: String): IconCompat? = runCatching {
+        val req = ImageRequest.Builder(context).data(url).size(128).allowHardware(false)
+            .transformations(CircleCropTransformation()).build()
+        val d = context.imageLoader.execute(req).drawable as? BitmapDrawable ?: return null
+        IconCompat.createWithBitmap(d.bitmap.copy(Bitmap.Config.ARGB_8888, false))
+    }.getOrNull()
+
+    private fun person(u: User?): Person {
+        val me = client.me
+        val user = u ?: me
+        return Person.Builder()
+            .setKey(user?.id ?: "me")
+            .setName(if (u == null) "You" else user?.let { client.nameIn(null, it) } ?: "Someone")
+            .setIcon(user?.id?.let { icons[it] })
+            .build()
+    }
+
+    private fun post(ch: Channel, alert: Boolean) {
+        if (!nm.areNotificationsEnabled()) return
+        val list = lines[ch.id] ?: return
+        val title = when {
+            ch.isDm -> ch.title
+            else -> "#${ch.name}" + (client.guild(ch.guildId)?.name?.let { " · $it" } ?: "")
+        }
+        val style = NotificationCompat.MessagingStyle(person(null))
+        if (!ch.isDm || ch.type == io.github.idea90.cordial.data.ChannelType.GROUP_DM) {
+            style.conversationTitle = title
+            style.isGroupConversation = true
+        }
+        for (l in list) style.addMessage(l.text, l.time, if (l.user == null) null else person(l.user))
+
+        val open = PendingIntent.getActivity(
+            context, ch.id.hashCode(),
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_CHANNEL, ch.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = NotificationCompat.Builder(context, if (client.prefs.notifySound) CH_MESSAGES else CH_QUIET)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(0xFF3B82F6.toInt())
+            .setStyle(style)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setShortcutId(ch.id)
+            .setDeleteIntent(action(ch.id, ACTION_DISMISS, 3))
+
+        if (client.canSend(ch)) {
+            val input = RemoteInput.Builder(KEY_REPLY).setLabel("Message").build()
+            val reply = PendingIntent.getBroadcast(
+                context, ch.id.hashCode() + 1,
+                Intent(context, ActionReceiver::class.java).setAction(ACTION_REPLY).putExtra(EXTRA_CHANNEL, ch.id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            b.addAction(
+                NotificationCompat.Action.Builder(R.drawable.ic_notify, "Reply", reply)
+                    .addRemoteInput(input)
+                    .setAllowGeneratedReplies(true)
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                    .setShowsUserInterface(false)
+                    .build()
+            )
+        }
+        b.addAction(
+            NotificationCompat.Action.Builder(R.drawable.ic_notify, "Mark as read", action(ch.id, ACTION_READ, 2))
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .build()
+        )
+        try {
+            nm.notify(ch.id, ID_MESSAGE, b.build())
+        } catch (_: SecurityException) {
+            // Notifications aren't allowed; settings shows how to turn them on.
+        }
+    }
+
+    private fun action(channelId: String, act: String, offset: Int): PendingIntent = PendingIntent.getBroadcast(
+        context, channelId.hashCode() + offset,
+        Intent(context, ActionReceiver::class.java).setAction(act).putExtra(EXTRA_CHANNEL, channelId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Forgets lines for a notification the user swiped away. */
+    fun dismissed(channelId: String) { lines.remove(channelId) }
+
+    companion object {
+        const val CH_MESSAGES = "messages"
+        const val CH_QUIET = "messages_quiet"
+        const val CH_SERVICE = "service"
+        const val ID_MESSAGE = 1
+        const val EXTRA_CHANNEL = "channel_id"
+        const val KEY_REPLY = "reply"
+        const val ACTION_REPLY = "io.github.idea90.cordial.REPLY"
+        const val ACTION_READ = "io.github.idea90.cordial.READ"
+        const val ACTION_DISMISS = "io.github.idea90.cordial.DISMISS"
+    }
+}

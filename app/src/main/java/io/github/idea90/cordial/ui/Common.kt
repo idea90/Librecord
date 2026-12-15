@@ -2,8 +2,11 @@ package io.github.idea90.cordial.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,4 +61,95 @@ fun initials(name: String): String =
 @Composable
 fun Dot(modifier: Modifier = Modifier, size: Dp = 8.dp) {
     Box(modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
+}
+
+val Online = androidx.compose.ui.graphics.Color(0xFF23A55A)
+val Idle = androidx.compose.ui.graphics.Color(0xFFF0B232)
+val Dnd = androidx.compose.ui.graphics.Color(0xFFF23F43)
+val OfflineGray = androidx.compose.ui.graphics.Color(0xFF80848E)
+
+fun statusColor(status: String?) = when (status) {
+    "online" -> Online
+    "idle" -> Idle
+    "dnd" -> Dnd
+    else -> OfflineGray
+}
+
+fun statusLabel(status: String?) = when (status) {
+    "online" -> "Online"
+    "idle" -> "Idle"
+    "dnd" -> "Do not disturb"
+    "invisible" -> "Invisible"
+    else -> "Offline"
+}
+
+/** An avatar with a small status dot in its corner. */
+@Composable
+fun AvatarWithStatus(user: User, status: String?, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        Avatar(user, size)
+        if (status != null) {
+            val dot = (size.value * 0.32f).coerceAtLeast(10f).dp
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(dot).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
+                    .background(statusColor(status))
+            )
+        }
+    }
+}
+
+/** A red pill with a count, for mentions. */
+@Composable
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+    if (count <= 0) return
+    Box(
+        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Dnd)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 99) "99+" else count.toString(),
+            color = androidx.compose.ui.graphics.Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** A title bar with a back button, used by the smaller screens. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun BackBar(title: String, subtitle: String? = null, onBack: () -> Unit, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
+    androidx.compose.foundation.layout.Column {
+        androidx.compose.material3.TopAppBar(
+            navigationIcon = {
+                androidx.compose.material3.IconButton(onClick = onBack) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                    )
+                }
+            },
+            title = {
+                androidx.compose.foundation.layout.Column {
+                    Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (subtitle != null) Text(subtitle, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            actions = actions,
+            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        )
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** A centered note for empty or loading screens. */
+@Composable
+fun CenterNote(text: String, loading: Boolean = false) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        if (loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+        else Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
 }

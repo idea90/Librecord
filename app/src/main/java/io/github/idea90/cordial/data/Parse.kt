@@ -72,6 +72,59 @@ object Parse {
             recipients = recipients,
             overwrites = o.optJSONArray("permission_overwrites").mapObjects { overwrite(it) },
             icon = o.str("icon"),
+            nsfw = o.optBoolean("nsfw"),
+            ownerId = o.str("owner_id"),
+            archived = o.optJSONObject("thread_metadata")?.optBoolean("archived") == true,
+            appliedTags = strings(o.optJSONArray("applied_tags")),
+            messageCount = o.optInt("message_count"),
+            availableTags = o.optJSONArray("available_tags").mapObjects { t ->
+                ForumTag(t.optString("id"), t.optString("name"), t.str("emoji_name"), t.str("emoji_id"))
+            },
+        )
+    }
+
+    fun strings(a: JSONArray?): List<String> =
+        if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
+
+    fun emoji(o: JSONObject, guildId: String) = GuildEmoji(
+        id = o.optString("id"),
+        name = o.optString("name"),
+        animated = o.optBoolean("animated"),
+        guildId = guildId,
+    )
+
+    fun sticker(o: JSONObject, guildId: String?) = Sticker(
+        id = o.optString("id"),
+        name = o.optString("name"),
+        formatType = o.optInt("format_type", 1),
+        guildId = guildId,
+    )
+
+    fun member(o: JSONObject?): MemberInfo? = o?.let {
+        MemberInfo(nick = it.str("nick"), roles = strings(it.optJSONArray("roles")), avatar = it.str("avatar"))
+    }
+
+    fun relationship(o: JSONObject, users: Map<String, User>): Relationship? {
+        val u = o.optJSONObject("user")?.let { user(it) } ?: users[o.optString("user_id", o.optString("id"))] ?: return null
+        return Relationship(id = o.optString("id", u.id), type = o.optInt("type"), user = u, nickname = o.str("nickname"))
+    }
+
+    /** One server's notification settings, from READY or USER_GUILD_SETTINGS_UPDATE. */
+    fun guildSettings(o: JSONObject): GuildSettings {
+        val overrides = HashMap<String, ChannelSettings>()
+        fun put(c: JSONObject, id: String) {
+            overrides[id] = ChannelSettings(c.optBoolean("muted"), c.optInt("message_notifications", 3))
+        }
+        when (val co = o.opt("channel_overrides")) {
+            is JSONArray -> co.mapObjects { c -> put(c, c.optString("channel_id")) }
+            is JSONObject -> co.keys().forEach { k -> co.optJSONObject(k)?.let { put(it, k) } }
+        }
+        return GuildSettings(
+            guildId = o.str("guild_id"),
+            muted = o.optBoolean("muted"),
+            level = o.optInt("message_notifications", 3),
+            suppressEveryone = o.optBoolean("suppress_everyone"),
+            channels = overrides,
         )
     }
 
@@ -87,6 +140,14 @@ object Parse {
             roles = o.optJSONArray("roles").mapObjects { role(it) },
             channels = o.optJSONArray("channels").mapObjects { channel(it, id) },
             myRoles = myRoles,
+            emojis = o.optJSONArray("emojis").mapObjects { emoji(it, id) },
+            stickers = o.optJSONArray("stickers").mapObjects { sticker(it, id) },
+            threads = o.optJSONArray("threads").mapObjects { channel(it, id) },
+            description = props.str("description") ?: o.str("description"),
+            banner = props.str("banner") ?: o.str("banner"),
+            memberCount = o.optInt("member_count", o.optInt("approximate_member_count")),
+            boosts = props.optInt("premium_subscription_count", o.optInt("premium_subscription_count")),
+            defaultNotifications = props.optInt("default_message_notifications", o.optInt("default_message_notifications")),
         )
     }
 
@@ -99,6 +160,8 @@ object Parse {
         contentType = o.str("content_type"),
         width = o.int("width"),
         height = o.int("height"),
+        durationSecs = if (o.has("duration_secs")) o.optDouble("duration_secs") else null,
+        waveform = o.str("waveform"),
     )
 
     fun embed(o: JSONObject) = Embed(
@@ -111,6 +174,10 @@ object Parse {
         imageUrl = o.optJSONObject("image")?.let { it.str("proxy_url") ?: it.str("url") },
         thumbnailUrl = o.optJSONObject("thumbnail")?.let { it.str("proxy_url") ?: it.str("url") },
         type = o.str("type"),
+        videoUrl = o.optJSONObject("video")?.let { it.str("proxy_url") ?: it.str("url") },
+        providerUrl = o.optJSONObject("provider")?.str("url"),
+        fields = o.optJSONArray("fields").mapObjects { f -> f.optString("name") to f.optString("value") },
+        footer = o.optJSONObject("footer")?.str("text"),
     )
 
     fun reaction(o: JSONObject): Reaction {
@@ -141,6 +208,16 @@ object Parse {
             referencedId = o.optJSONObject("message_reference")?.str("message_id"),
             type = o.optInt("type"),
             nonce = o.str("nonce"),
+            stickers = o.optJSONArray("sticker_items").mapObjects { st ->
+                StickerItem(st.optString("id"), st.optString("name"), st.optInt("format_type", 1))
+            },
+            flags = o.optInt("flags"),
+            mentionEveryone = o.optBoolean("mention_everyone"),
+            mentionRoles = strings(o.optJSONArray("mention_roles")),
+            guildId = o.str("guild_id"),
+            thread = o.optJSONObject("thread")?.let { channel(it, o.str("guild_id")) },
+            pinned = o.optBoolean("pinned"),
+            member = member(o.optJSONObject("member")),
         )
     }
 

@@ -72,6 +72,10 @@ dependencies {
     // Avatars, server icons and image attachments.
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
+    implementation("io.coil-kt:coil-video:2.7.0")
+    // Videos, voice messages and GIFs that play inside the chat.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
     // Keeps the sign-in token encrypted on the phone.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 

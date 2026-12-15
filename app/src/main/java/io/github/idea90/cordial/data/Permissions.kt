@@ -5,6 +5,10 @@ object Permissions {
     const val ADMINISTRATOR = 1L shl 3
     const val VIEW_CHANNEL = 1L shl 10
     const val SEND_MESSAGES = 1L shl 11
+    const val MANAGE_MESSAGES = 1L shl 13
+    const val ATTACH_FILES = 1L shl 15
+    const val CREATE_INSTANT_INVITE = 1L shl 0
+    const val SEND_MESSAGES_IN_THREADS = 1L shl 38
     const val ALL = -1L
 
     fun base(guild: Guild, myId: String): Long {
@@ -43,4 +47,7 @@ object Permissions {
 
     fun canSend(guild: Guild, channel: Channel, myId: String): Boolean =
         forChannel(guild, channel, myId) and SEND_MESSAGES != 0L
+
+    fun has(guild: Guild, channel: Channel, myId: String, bit: Long): Boolean =
+        forChannel(guild, channel, myId) and bit != 0L
 }

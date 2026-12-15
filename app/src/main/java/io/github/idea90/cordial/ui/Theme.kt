@@ -1,15 +1,23 @@
 package io.github.idea90.cordial.ui
 
+import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import io.github.idea90.cordial.data.Prefs
 
 val Blue = Color(0xFF3B82F6)
 val BlueSoft = Color(0xFF1E3A66)
 
-private val colors = darkColorScheme(
+private val blueColors = darkColorScheme(
     primary = Blue,
     onPrimary = Color.White,
     primaryContainer = BlueSoft,
@@ -35,7 +43,26 @@ private val colors = darkColorScheme(
     onError = Color(0xFF2A0A0A),
 )
 
+/** Pure black backgrounds for OLED screens, keeping the accent colors. */
+private fun ColorScheme.amoled(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF07080A),
+    surfaceContainer = Color(0xFF0C0E12),
+    surfaceContainerHigh = Color(0xFF13161C),
+    surfaceContainerHighest = Color(0xFF1A1E26),
+    surfaceVariant = Color(0xFF13161C),
+)
+
 @Composable
-fun CordialTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
+fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    var scheme = if (prefs?.theme == "you" && Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(context) else blueColors
+    if (prefs?.amoled == true) scheme = scheme.amoled()
+    val base = LocalDensity.current
+    val scale = prefs?.textScale ?: 1f
+    CompositionLocalProvider(LocalDensity provides Density(base.density, base.fontScale * scale)) {
+        MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
+    }
 }

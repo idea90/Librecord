@@ -45,9 +45,32 @@ object Format {
         return kotlin.math.abs(java.time.Duration.between(x, y).toMinutes())
     }
 
+    /** 0:07, 1:23, 1:02:05 */
+    fun duration(secs: Int): String {
+        val s = secs.coerceAtLeast(0)
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+    }
+
     fun size(bytes: Long): String = when {
         bytes >= 1_000_000 -> String.format("%.1f MB", bytes / 1_000_000.0)
         bytes >= 1_000 -> String.format("%.0f KB", bytes / 1_000.0)
         else -> "$bytes B"
     }
+}
+
+/** A one-line version of a message for notifications and lists. */
+fun previewText(m: io.github.idea90.cordial.data.Message): String {
+    val text = m.content.replace(Regex("<a?:(\\w+):\\d+>"), ":$1:").trim()
+    if (text.isNotEmpty()) return text
+    if (m.flags and 8192 != 0) return "Voice message"
+    if (m.stickers.isNotEmpty()) return "Sticker: ${m.stickers.first().name}"
+    val a = m.attachments.firstOrNull()
+    if (a != null) return when {
+        a.isImage -> "Image"
+        a.isVideo -> "Video"
+        a.isAudio -> "Audio"
+        else -> "File: ${a.filename}"
+    }
+    if (m.embeds.isNotEmpty()) return m.embeds.first().title ?: m.embeds.first().description ?: "Link"
+    return "Message"
 }

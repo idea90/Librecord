@@ -70,7 +70,7 @@ private enum class MfaKind(val api: String) { TOTP("totp"), SMS("sms"), BACKUP("
 
 /** Cordial's own sign-in: email or phone and password, then a two-factor code if the account has one. */
 @Composable
-fun LoginScreen(userAgent: String, onToken: (String) -> Unit) {
+fun LoginScreen(userAgent: String, onToken: (String) -> Unit, onCancel: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     val auth = remember { Auth(userAgent) }
 
@@ -159,6 +159,10 @@ fun LoginScreen(userAgent: String, onToken: (String) -> Unit) {
                     Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(100.dp))
                 }
                 Spacer(Modifier.height(20.dp))
+                if (onCancel != null) {
+                    androidx.activity.compose.BackHandler(onBack = onCancel)
+                    TextButton(onClick = onCancel) { Text("Cancel adding an account") }
+                }
 
                 val m = mfa
                 if (m == null) {

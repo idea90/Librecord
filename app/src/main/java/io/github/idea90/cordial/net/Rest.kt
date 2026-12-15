@@ -82,11 +82,13 @@ class Rest(private val token: String, private val userAgent: String) {
         nonce: String,
         replyTo: String?,
         uploads: List<Upload>,
+        stickerIds: List<String> = emptyList(),
     ): Message {
         val payload = JSONObject()
             .put("content", content)
             .put("nonce", nonce)
             .put("tts", false)
+        if (stickerIds.isNotEmpty()) payload.put("sticker_ids", JSONArray(stickerIds))
         if (replyTo != null) {
             payload.put("message_reference", JSONObject().put("message_id", replyTo).put("fail_if_not_exists", false))
             payload.put("allowed_mentions", JSONObject().put("parse", JSONArray(listOf("users", "roles", "everyone"))).put("replied_user", true))
@@ -155,6 +157,157 @@ class Rest(private val token: String, private val userAgent: String) {
                 .post(jsonBody(JSONObject().put("provider", JSONObject.NULL).put("voip_provider", JSONObject.NULL)))
                 .build()
         }
+    }
+
+    private val empty: RequestBody get() = ByteArray(0).toRequestBody(null)
+
+    suspend fun messagesAround(channelId: String, messageId: String): List<Message> =
+        Parse.messages(JSONArray(call { request("/channels/$channelId/messages?limit=50&around=$messageId").get().build() }))
+
+    suspend fun messagesAfter(channelId: String, after: String): List<Message> =
+        Parse.messages(JSONArray(call { request("/channels/$channelId/messages?limit=50&after=$after").get().build() }))
+
+    /** Messages that mention you, newest first. */
+    suspend fun mentions(before: String? = null): List<Message> {
+        val q = "?limit=25&roles=true&everyone=true" + (before?.let { "&before=$it" } ?: "")
+        return Parse.messages(JSONArray(call { request("/users/@me/mentions$q").get().build() }))
+    }
+
+    /**
+     * Searches messages in a server or a DM. Returns null while Discord is still indexing,
+     * then the hits and the total.
+     */
+    suspend fun search(guildId: String?, channelId: String?, query: String, offset: Int): Pair<List<Message>, Int>? {
+        val q = "?content=" + URLEncoder.encode(query, "UTF-8") + "&offset=$offset" +
+            (if (guildId != null && channelId != null) "&channel_id=$channelId" else "")
+        val path = if (guildId != null) "/guilds/$guildId/messages/search$q" else "/channels/$channelId/messages/search$q"
+        val o = JSONObject(call { request(path).get().build() })
+        if (!o.has("messages")) return null
+        val groups = o.optJSONArray("messages") ?: JSONArray()
+        val out = ArrayList<Message>()
+        for (i in 0 until groups.length()) {
+            val g = groups.optJSONArray(i) ?: continue
+            var hit: JSONObject? = null
+            for (j in 0 until g.length()) {
+                val m = g.optJSONObject(j) ?: continue
+                if (m.optBoolean("hit") || hit == null) hit = m
+                if (m.optBoolean("hit")) break
+            }
+            hit?.let { out.add(Parse.message(it)) }
+        }
+        return out to o.optInt("total_results")
+    }
+
+    suspend fun pins(channelId: String): List<Message> = try {
+        Parse.messages(JSONArray(call { request("/channels/$channelId/pins").get().build() }))
+    } catch (e: HttpException) {
+        if (e.code != 404 && e.code != 410) throw e
+        val o = JSONObject(call { request("/channels/$channelId/messages/pins?limit=50").get().build() })
+        val items = o.optJSONArray("items") ?: JSONArray()
+        (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optJSONObject("message")?.let { m -> Parse.message(m) } }
+    }
+
+    suspend fun pin(channelId: String, messageId: String, on: Boolean) {
+        call {
+            val b = request("/channels/$channelId/pins/$messageId")
+            (if (on) b.put(empty) else b.delete()).build()
+        }
+    }
+
+    suspend fun profile(userId: String, guildId: String?): JSONObject {
+        val q = "?with_mutual_guilds=true&with_mutual_friends_count=false" + (guildId?.let { "&guild_id=$it" } ?: "")
+        return JSONObject(call { request("/users/$userId/profile$q").get().build() })
+    }
+
+    /** Opens (or finds) the DM with a user. */
+    suspend fun openDm(userId: String): JSONObject = JSONObject(call {
+        request("/users/@me/channels").post(jsonBody(JSONObject().put("recipients", JSONArray(listOf(userId))))).build()
+    })
+
+    suspend fun addFriend(username: String) {
+        call {
+            request("/users/@me/relationships")
+                .post(jsonBody(JSONObject().put("username", username).put("discriminator", JSONObject.NULL))).build()
+        }
+    }
+
+    /** Accepts a request or sends one to a known user. */
+    suspend fun putRelationship(userId: String, type: Int? = null) {
+        val body = JSONObject().apply { if (type != null) put("type", type) }
+        call { request("/users/@me/relationships/$userId").put(jsonBody(body)).build() }
+    }
+
+    suspend fun removeRelationship(userId: String) {
+        call { request("/users/@me/relationships/$userId").delete().build() }
+    }
+
+    /** Changes notification settings; [guildId] null means direct messages. */
+    suspend fun guildSettings(guildId: String?, body: JSONObject): JSONObject {
+        val id = guildId ?: "%40me"
+        return JSONObject(call { request("/users/@me/guilds/$id/settings").patch(jsonBody(body)).build() })
+    }
+
+    suspend fun ackBulk(pairs: List<Pair<String, String>>) {
+        val a = JSONArray()
+        pairs.forEach { (c, m) -> a.put(JSONObject().put("channel_id", c).put("message_id", m).put("read_state_type", 0)) }
+        call { request("/read-states/ack-bulk").post(jsonBody(JSONObject().put("read_states", a))).build() }
+    }
+
+    suspend fun settings(body: JSONObject) {
+        call { request("/users/@me/settings").patch(jsonBody(body)).build() }
+    }
+
+    suspend fun guildInfo(guildId: String): JSONObject =
+        JSONObject(call { request("/guilds/$guildId?with_counts=true").get().build() })
+
+    suspend fun createInvite(channelId: String): String {
+        val body = JSONObject().put("max_age", 604800).put("max_uses", 0).put("temporary", false)
+        val o = JSONObject(call { request("/channels/$channelId/invites").post(jsonBody(body)).build() })
+        return "https://discord.gg/" + o.optString("code")
+    }
+
+    /** GIFs from Discord's own GIF search (Tenor). Empty query gives trending ones. */
+    suspend fun gifs(query: String): JSONArray {
+        val path = if (query.isBlank()) "/gifs/trending-gifs?media_format=mp4&provider=tenor&locale=en-US"
+        else "/gifs/search?q=" + URLEncoder.encode(query, "UTF-8") + "&media_format=mp4&provider=tenor&locale=en-US"
+        return JSONArray(call { request(path).get().build() })
+    }
+
+    /** Posts in a forum channel, newest activity first. */
+    suspend fun forumPosts(channelId: String, offset: Int, archived: Boolean): JSONObject {
+        val q = "?archived=$archived&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=$offset"
+        return JSONObject(call { request("/channels/$channelId/threads/search$q").get().build() })
+    }
+
+    suspend fun sticker(id: String): JSONObject = JSONObject(call { request("/stickers/$id").get().build() })
+
+    /** Sends a voice message: uploads the recording, then posts it with its waveform. */
+    suspend fun sendVoice(channelId: String, ogg: ByteArray, seconds: Double, waveform: String, nonce: String): Message {
+        val req = JSONObject().put(
+            "files",
+            JSONArray().put(JSONObject().put("filename", "voice-message.ogg").put("file_size", ogg.size).put("id", "0"))
+        )
+        val up = JSONObject(call { request("/channels/$channelId/attachments").post(jsonBody(req)).build() })
+            .optJSONArray("attachments")?.optJSONObject(0) ?: throw IOException("No upload address")
+        val url = up.optString("upload_url")
+        withContext(Dispatchers.IO) {
+            http.newCall(
+                Request.Builder().url(url).put(ogg.toRequestBody("audio/ogg".toMediaType())).build()
+            ).execute().use { r -> if (!r.isSuccessful) throw HttpException(r.code, r.body?.string().orEmpty()) }
+        }
+        val payload = JSONObject()
+            .put("content", "")
+            .put("nonce", nonce)
+            .put("flags", 8192)
+            .put(
+                "attachments",
+                JSONArray().put(
+                    JSONObject().put("id", "0").put("filename", "voice-message.ogg")
+                        .put("uploaded_filename", up.optString("upload_filename"))
+                        .put("duration_secs", seconds).put("waveform", waveform)
+                )
+            )
+        return Parse.message(JSONObject(call { request("/channels/$channelId/messages").post(jsonBody(payload)).build() }))
     }
 
     companion object {

@@ -1,6 +1,21 @@
 package io.github.idea90.cordial.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import io.github.idea90.cordial.data.StickerItem
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -81,6 +96,15 @@ fun groupsWith(prev: Message?, m: Message): Boolean =
         m.referencedId == null && m.referenced == null &&
         Format.sameDay(prev.timestamp, m.timestamp) && Format.minutesApart(prev.timestamp, m.timestamp) < 7
 
+/** Whether [m] mentions the signed-in user, directly, by role or with @everyone. */
+fun mentionsMe(c: DiscordClient, m: Message): Boolean {
+    val me = c.me?.id ?: return false
+    if (m.mentions.any { it.id == me } || m.mentionEveryone) return true
+    if (m.mentionRoles.isEmpty()) return false
+    val mine = c.guild(m.guildId ?: c.channel(m.channelId)?.guildId)?.myRoles.orEmpty()
+    return m.mentionRoles.any { it in mine }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageItem(
@@ -90,55 +114,177 @@ fun MessageItem(
     onLongPress: () -> Unit,
     onOpenImage: (String) -> Unit,
     onReact: (Reaction) -> Unit,
+    highlighted: Boolean = false,
+    onSwipeReply: (() -> Unit)? = null,
+    onSwipeBack: (() -> Unit)? = null,
+    onClick: () -> Unit = {},
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
-            .padding(start = 12.dp, end = 12.dp, top = if (grouped) 1.dp else 12.dp, bottom = 1.dp)
-    ) {
-        if (m.referencedId != null || m.referenced != null) ReplyPreview(m.referenced)
-        if (!m.isNormal()) {
-            SystemLine(m)
-            return@Column
-        }
-        Row {
-            if (grouped) Spacer(Modifier.width(40.dp)) else Avatar(m.author, 40.dp)
-            Column(
-                Modifier.weight(1f).padding(start = 12.dp).alpha(if (m.pending) 0.55f else 1f)
-            ) {
-                if (!grouped) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            m.author.displayName,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (m.author.bot) BotBadge()
-                        Text(
-                            Format.stamp(m.timestamp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val threshold = with(density) { 72.dp.toPx() }
+    val offset = remember(m.id) { Animatable(0f) }
+    val guildId = m.guildId ?: c.channel(m.channelId)?.guildId
+    val compact = c.prefs.compact
+    val mention = remember(m.id, m.mentions, m.mentionRoles, c.me) { mentionsMe(c, m) }
+    val flash by animateColorAsState(
+        when {
+            highlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            mention -> Color(0x26F0B232)
+            else -> Color.Transparent
+        },
+        label = "flash",
+    )
+    val swipe = if (onSwipeReply == null && onSwipeBack == null) Modifier else Modifier.draggable(
+        orientation = Orientation.Horizontal,
+        state = rememberDraggableState { d ->
+            scope.launch {
+                val next = (offset.value + d).let {
+                    when {
+                        it < 0 && onSwipeReply == null -> 0f
+                        it > 0 && onSwipeBack == null -> 0f
+                        else -> it.coerceIn(-threshold * 1.4f, threshold * 1.4f)
                     }
                 }
-                if (m.content.isNotBlank()) MessageBody(c, m)
-                for (a in m.attachments) AttachmentView(a, onOpenImage)
-                for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
-                if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
-                if (m.failed) {
-                    Text(
-                        "Not sent. Press and hold to remove it.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                offset.snapTo(next)
+            }
+        },
+        onDragStopped = {
+            val v = offset.value
+            if (v <= -threshold) onSwipeReply?.invoke()
+            if (v >= threshold) onSwipeBack?.invoke()
+            offset.animateTo(0f)
+        },
+    )
+    Box(Modifier.fillMaxWidth().then(swipe)) {
+        if (offset.value < -8f) {
+            Icon(
+                Icons2.Reply, contentDescription = null,
+                tint = if (offset.value <= -threshold) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 20.dp),
+            )
+        }
+        Column(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { translationX = offset.value }
+                .background(flash)
+                .then(if (mention) Modifier.drawBehind { drawRect(Color(0xFFF0B232), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else Modifier)
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+                .padding(start = 12.dp, end = 12.dp, top = if (grouped || compact) 1.dp else 12.dp, bottom = 1.dp)
+        ) {
+            if (m.referencedId != null || m.referenced != null) {
+                ReplyPreview(c, guildId, m.referenced) {
+                    val ref = m.referencedId ?: m.referenced?.id
+                    if (ref != null) nav.openMessage(m.channelId, ref)
+                }
+            }
+            if (!m.isNormal()) {
+                SystemLine(m)
+                m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
+                return@Column
+            }
+            val nameColor = c.roleColor(guildId, m.author.id).let { if (it != 0) Color(0xFF000000 or it.toLong()) else MaterialTheme.colorScheme.onSurface }
+            val name = c.nameIn(guildId, m.author).let { n -> m.member?.nick ?: n }
+            val openProfile = { nav.openProfile(m.author.id, guildId) }
+            Row {
+                if (compact) {
+                    // Compact: time and name on the same line as the text.
+                } else if (grouped) Spacer(Modifier.width(40.dp)) else Avatar(m.author, 40.dp, Modifier.clickable(onClick = openProfile))
+                Column(
+                    Modifier.weight(1f).padding(start = if (compact) 0.dp else 12.dp).alpha(if (m.pending) 0.55f else 1f)
+                ) {
+                    if (compact) {
+                        if (!grouped) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                Format.clock(m.timestamp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                name, fontWeight = FontWeight.SemiBold, color = nameColor, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false).clickable(onClick = openProfile),
+                            )
+                            if (m.author.bot) BotBadge()
+                        }
+                    } else if (!grouped) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                name,
+                                fontWeight = FontWeight.SemiBold,
+                                color = nameColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).clickable(onClick = openProfile),
+                            )
+                            if (m.author.bot) BotBadge()
+                            Text(
+                                Format.stamp(m.timestamp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                    if (m.content.isNotBlank()) MessageBody(c, m)
+                    if (m.editedTimestamp != null && m.content.isNotBlank()) {
+                        Text("(edited)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    for (a in m.attachments) AttachmentView(c, a, m.flags and 8192 != 0, onOpenImage)
+                    for (st in m.stickers) StickerView(st)
+                    if (c.prefs.showEmbeds) for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
+                    if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
+                    m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
+                    if (m.failed) {
+                        Text(
+                            "Not sent. Press and hold to remove it.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ThreadChip(t: io.github.idea90.cordial.data.Channel, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.padding(top = 6.dp).widthIn(max = 320.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.padding(start = 8.dp)) {
+                Text(t.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (t.messageCount > 0) "${t.messageCount} messages" else "Open thread",
+                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF7FB0FF),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StickerView(st: StickerItem) {
+    if (st.formatType == 3) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.padding(top = 6.dp),
+        ) { Text("Sticker: ${st.name}", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.labelMedium) }
+        return
+    }
+    val ext = if (st.formatType == 4) "gif" else "png"
+    AsyncImage(
+        model = "https://media.discordapp.net/stickers/${st.id}.$ext?size=320",
+        contentDescription = st.name,
+        modifier = Modifier.padding(top = 6.dp).size(160.dp),
+    )
 }
 
 @Composable
@@ -154,9 +300,9 @@ private fun BotBadge() {
 }
 
 @Composable
-private fun ReplyPreview(ref: Message?) {
+private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, onClick: () -> Unit) {
     Row(
-        Modifier.padding(start = 20.dp, bottom = 4.dp),
+        Modifier.padding(start = 20.dp, bottom = 4.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A small bent line pointing at the message below.
@@ -177,17 +323,18 @@ private fun ReplyPreview(ref: Message?) {
                 modifier = Modifier.padding(start = 4.dp),
             )
         } else {
+            val color = c.roleColor(guildId, ref.author.id)
             Avatar(ref.author, 16.dp, Modifier.padding(start = 4.dp))
             Text(
-                ref.author.displayName,
+                c.nameIn(guildId, ref.author),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.secondary,
+                color = if (color != 0) Color(0xFF000000 or color.toLong()) else MaterialTheme.colorScheme.secondary,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 6.dp),
             )
             Text(
-                ref.content.replace('\n', ' ').ifBlank { if (ref.attachments.isNotEmpty()) "Sent an attachment" else "…" },
+                previewText(ref).replace('\n', ' '),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -363,12 +510,20 @@ private fun RichText(
 }
 
 @Composable
-private fun AttachmentView(a: Attachment, onOpenImage: (String) -> Unit) {
+private fun AttachmentView(c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) {
     val uri = LocalUriHandler.current
-    if (a.isImage && a.url.isNotEmpty()) {
-        val w = a.width
-        val h = a.height
-        val ratio = if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2.5f) else 1.5f
+    val ratioOf = { w: Int?, h: Int? -> if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2.5f) else 1.5f }
+    if (a.isVideo && a.url.isNotEmpty()) {
+        VideoPlayer(
+            url = a.url,
+            poster = (a.proxyUrl ?: a.url).let { if ("?" in it) "$it&format=jpeg" else "$it?format=jpeg" },
+            ratio = ratioOf(a.width, a.height),
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    } else if ((a.isAudio || voice) && a.url.isNotEmpty()) {
+        AudioPlayer(a.url, a.filename, a.durationSecs, if (voice) a.waveform ?: "" else a.waveform)
+    } else if (a.isImage && a.url.isNotEmpty()) {
+        val ratio = ratioOf(a.width, a.height)
         AsyncImage(
             model = a.proxyUrl ?: a.url,
             contentDescription = a.filename,
@@ -401,10 +556,14 @@ private fun AttachmentView(a: Attachment, onOpenImage: (String) -> Unit) {
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
-                Column(Modifier.padding(start = 10.dp)) {
+                Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(a.filename, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF7FB0FF))
                     Text(Format.size(a.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val context = LocalContext.current
+                IconButton(onClick = {
+                    c.notice = if (saveFile(context, a.url, a.filename, false)) "Saving ${a.filename} to Downloads/Cordial." else "Couldn't save that file."
+                }) { Icon(Icons2.Download, contentDescription = "Save") }
             }
         }
     }
@@ -413,6 +572,19 @@ private fun AttachmentView(a: Attachment, onOpenImage: (String) -> Unit) {
 @Composable
 private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (String) -> Unit) {
     val uri = LocalUriHandler.current
+    val yt = e.youtubeId
+    if (yt != null) {
+        YouTubePlayer(yt, e.thumbnailUrl, e.title) { uri.openUri(e.url ?: "https://www.youtube.com/watch?v=$yt") }
+        return
+    }
+    if (e.type == "gifv" && e.videoUrl != null && c.prefs.autoplayGifs) {
+        VideoPlayer(e.videoUrl, e.thumbnailUrl, 1.4f, autoLoop = true, modifier = Modifier.padding(top = 6.dp))
+        return
+    }
+    if (e.type == "video" && e.videoUrl != null && e.title == null && e.description == null) {
+        VideoPlayer(e.videoUrl, e.thumbnailUrl, 16f / 9f, modifier = Modifier.padding(top = 6.dp))
+        return
+    }
     if (e.type == "image" || e.type == "gifv") {
         val img = e.thumbnailUrl ?: e.imageUrl ?: return
         AsyncImage(
@@ -424,7 +596,7 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
         )
         return
     }
-    if (e.title == null && e.description == null && e.imageUrl == null && e.thumbnailUrl == null) return
+    if (e.title == null && e.description == null && e.imageUrl == null && e.thumbnailUrl == null && e.fields.isEmpty()) return
     val bar = e.color?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.outline
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -456,6 +628,12 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
                         Column { MarkdownBlocks(c, m, blocks, revealed) }
                     }
                 }
+                for ((name, value) in e.fields) {
+                    Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    val blocks = remember(value) { Markdown.parse(value) }
+                    val revealed = remember { mutableStateOf(false) }
+                    Column { MarkdownBlocks(c, m, blocks, revealed) }
+                }
                 val img = e.imageUrl ?: e.thumbnailUrl
                 if (img != null) {
                     AsyncImage(
@@ -465,6 +643,9 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
                         modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = 240.dp)
                             .clip(RoundedCornerShape(6.dp)).clickable { onOpenImage(img) },
                     )
+                }
+                e.footer?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }

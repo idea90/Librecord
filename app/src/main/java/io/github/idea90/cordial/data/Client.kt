@@ -1,6 +1,7 @@
 package io.github.idea90.cordial.data
 
 import android.content.Context
+import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -21,8 +22,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 data class Typer(val userId: String, val name: String, val until: Long)
+
+/** One row of a server's member list: a group header or a person. */
+sealed class MemberRow {
+    data class Header(val id: String, val count: Int) : MemberRow()
+    data class Person(val user: User, val nick: String?, val roles: List<String>, val status: String) : MemberRow()
+}
+
+data class MemberListState(val rows: List<MemberRow>, val online: Int, val total: Int)
+
+/** One thing on the server rail: a server, or a folder of servers. */
+sealed class RailEntry {
+    abstract val key: String
+    data class Single(val guild: Guild) : RailEntry() { override val key get() = guild.id }
+    data class Group(val folder: Folder, val guilds: List<Guild>) : RailEntry() { override val key get() = "f" + folder.id }
+}
 
 /**
  * Everything the app knows about the signed-in account, kept as Compose state so the
@@ -30,11 +47,14 @@ data class Typer(val userId: String, val name: String, val until: Long)
  */
 class DiscordClient(context: Context, val userAgent: String) {
     private val tokens = TokenStore(context.applicationContext)
+    val prefs = Prefs(context.applicationContext)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     var token by mutableStateOf(tokens.token)
         private set
     var me by mutableStateOf<User?>(null)
+        private set
+    var meEmail by mutableStateOf<String?>(null)
         private set
     var state by mutableStateOf(Gateway.State.OFFLINE)
         private set
@@ -43,17 +63,43 @@ class DiscordClient(context: Context, val userAgent: String) {
         private set
     /** A short message for the user, shown once and then cleared by the UI. */
     var notice by mutableStateOf<String?>(null)
+    /** True while the sign-in screen is open to add another account. */
+    var addingAccount by mutableStateOf(false)
+
+    val accounts = mutableStateListOf<SavedAccount>().apply { addAll(tokens.accounts) }
 
     val guilds = mutableStateListOf<Guild>()
     val dms = mutableStateListOf<Channel>()
     val readState = mutableStateMapOf<String, String>()
     val lastMessage = mutableStateMapOf<String, String>()
+    val mentionCounts = mutableStateMapOf<String, Int>()
     val typing = mutableStateMapOf<String, List<Typer>>()
     val hasMore = mutableStateMapOf<String, Boolean>()
+    /** True when the list holds older messages after a jump, and newer ones are not loaded. */
+    val hasNewer = mutableStateMapOf<String, Boolean>()
     val loading = mutableStateMapOf<String, Boolean>()
+    /** A message to scroll to and light up, per channel. */
+    val highlight = mutableStateMapOf<String, String>()
+    val guildSettings = mutableStateMapOf<String, GuildSettings>()
+    val relationships = mutableStateListOf<Relationship>()
+    val presence = mutableStateMapOf<String, String>()
+    val customStatus = mutableStateMapOf<String, String>()
+    /** Nicknames and roles, keyed "guildId:userId". */
+    val members = mutableStateMapOf<String, MemberInfo>()
+    val memberLists = mutableStateMapOf<String, MemberListState>()
+    /** Who is in which voice channel, keyed "guildId:userId". */
+    val voiceStates = mutableStateMapOf<String, VoiceState>()
+    /** Threads and channels opened from links or forums that the lists don't hold. */
+    val extraChannels = mutableStateMapOf<String, Channel>()
 
     private val messageLists = HashMap<String, SnapshotStateList<Message>>()
     private val users = HashMap<String, User>()
+    private val memberItems = HashMap<String, ArrayList<MemberRow?>>()
+    private val memberSub = HashMap<String, String>()
+
+    /** Set by the app to show notifications and clear them. */
+    var onNotify: ((Message, Channel) -> Unit)? = null
+    var onRead: ((String) -> Unit)? = null
 
     /** The channel on screen right now, set by the chat screen. */
     var openChannelId: String? = null
@@ -75,31 +121,60 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (token != null) start()
     }
 
-    // ---- Sign in and out ----
+    // ---- Sign in, accounts and sign out ----
 
     fun signIn(newToken: String) {
+        addingAccount = false
+        gateway?.close()
         tokens.token = newToken
         token = newToken
         start()
     }
 
+    fun switchAccount(acc: SavedAccount) {
+        if (acc.token == token) return
+        signIn(acc.token)
+    }
+
+    /** Signs out of the account in use. Switches to another saved account if there is one. */
     fun signOut() {
         val r = rest
+        val current = token
         gateway?.close()
         gateway = null
         rest = null
-        tokens.token = null
-        token = null
+        accounts.removeAll { it.token == current }
+        tokens.accounts = accounts.toList()
         clear()
         if (r != null) scope.launch { runCatching { r.logout() } }
+        val next = accounts.firstOrNull()
+        if (next != null) {
+            tokens.token = next.token
+            token = next.token
+            start()
+        } else {
+            tokens.token = null
+            token = null
+        }
+    }
+
+    /** Forgets another saved account and ends its sign-in. */
+    fun removeAccount(acc: SavedAccount) {
+        if (acc.token == token) { signOut(); return }
+        accounts.removeAll { it.id == acc.id }
+        tokens.accounts = accounts.toList()
+        scope.launch { runCatching { Rest(acc.token, userAgent).logout() } }
     }
 
     private fun clear() {
         me = null
+        meEmail = null
         ready = false
-        guilds.clear(); dms.clear(); readState.clear(); lastMessage.clear()
-        typing.clear(); hasMore.clear(); loading.clear()
-        messageLists.clear(); users.clear()
+        guilds.clear(); dms.clear(); readState.clear(); lastMessage.clear(); mentionCounts.clear()
+        typing.clear(); hasMore.clear(); hasNewer.clear(); loading.clear(); highlight.clear()
+        guildSettings.clear(); relationships.clear(); presence.clear(); customStatus.clear()
+        members.clear(); memberLists.clear(); voiceStates.clear(); extraChannels.clear()
+        messageLists.clear(); users.clear(); memberItems.clear(); memberSub.clear()
         openChannelId = null
     }
 
@@ -120,7 +195,14 @@ class DiscordClient(context: Context, val userAgent: String) {
                     signOut()
                 }
             },
+            presence = { presenceJson() },
         ).also { it.connect() }
+    }
+
+    /** Runs a Discord API call for a screen. Throws when signed out. */
+    suspend fun <T> api(block: suspend (Rest) -> T): T {
+        val r = rest ?: throw IOException("Not signed in")
+        return block(r)
     }
 
     // ---- Lookups for the screens ----
@@ -131,23 +213,78 @@ class DiscordClient(context: Context, val userAgent: String) {
     fun guild(id: String?): Guild? = guilds.firstOrNull { it.id == id }
 
     fun channel(id: String): Channel? =
-        dms.firstOrNull { it.id == id } ?: guilds.firstNotNullOfOrNull { g -> g.channels.firstOrNull { it.id == id } }
+        dms.firstOrNull { it.id == id }
+            ?: guilds.firstNotNullOfOrNull { g -> g.channels.firstOrNull { it.id == id } ?: g.threads.firstOrNull { it.id == id } }
+            ?: extraChannels[id]
 
     fun user(id: String): User? = users[id]
 
     fun roleName(id: String): String? =
         guilds.firstNotNullOfOrNull { g -> g.roles.firstOrNull { it.id == id }?.name }
 
+    fun member(guildId: String?, userId: String): MemberInfo? = guildId?.let { members["$it:$userId"] }
+
+    /** The name to show for someone: their server nickname, else their display name. */
+    fun nameIn(guildId: String?, u: User): String = member(guildId, u.id)?.nick ?: u.displayName
+
+    /** The color of someone's highest colored role, or 0 for none. */
+    fun roleColor(guildId: String?, userId: String): Int {
+        val g = guild(guildId) ?: return 0
+        val roles = member(guildId, userId)?.roles ?: return 0
+        return g.roles.filter { it.id in roles && it.color != 0 }.maxByOrNull { it.position }?.color ?: 0
+    }
+
+    /** The channel a thread belongs to, or the channel itself. */
+    fun permissionChannel(c: Channel): Channel = if (c.isThread) c.parentId?.let { channel(it) } ?: c else c
+
     fun visibleChannels(g: Guild): List<Channel> {
         val myId = me?.id ?: return g.channels
         return g.channels.filter { it.type == ChannelType.CATEGORY || Permissions.canView(g, it, myId) }
+    }
+
+    fun threadsOf(parent: Channel): List<Channel> {
+        val g = guild(parent.guildId) ?: return emptyList()
+        return g.threads.filter { it.parentId == parent.id && !it.archived }.sortedByDescending { it.lastMessageId?.toLongOrNull() ?: 0L }
     }
 
     fun canSend(channel: Channel): Boolean {
         if (channel.isDm) return true
         val g = guild(channel.guildId) ?: return true
         val myId = me?.id ?: return true
+        if (channel.isThread) {
+            val parent = permissionChannel(channel)
+            return !channel.archived && Permissions.has(g, parent, myId, Permissions.SEND_MESSAGES_IN_THREADS)
+        }
         return Permissions.canSend(g, channel, myId)
+    }
+
+    fun can(channel: Channel, bit: Long): Boolean {
+        if (channel.isDm) return true
+        val g = guild(channel.guildId) ?: return false
+        val myId = me?.id ?: return false
+        return Permissions.has(g, permissionChannel(channel), myId, bit)
+    }
+
+    fun settingsFor(guildId: String?): GuildSettings? = guildSettings[guildId ?: "@me"]
+
+    fun isGuildMuted(guildId: String?): Boolean = guildId != null && settingsFor(guildId)?.muted == true
+
+    fun isChannelMuted(c: Channel): Boolean {
+        val s = settingsFor(c.guildId) ?: return false
+        if (s.channels[c.id]?.muted == true) return true
+        return c.parentId?.let { s.channels[it]?.muted } == true
+    }
+
+    /** 0 all messages, 1 only mentions, 2 nothing. */
+    fun notifyLevel(c: Channel): Int {
+        val s = settingsFor(c.guildId)
+        if (c.isDm) return if (s?.channels?.get(c.id)?.muted == true) 2 else 0
+        if (s?.muted == true || isChannelMuted(c)) return 2
+        val own = s?.channels?.get(c.id)?.level?.takeIf { it in 0..2 }
+            ?: c.parentId?.let { s?.channels?.get(it)?.level }?.takeIf { it in 0..2 }
+        if (own != null) return own
+        s?.level?.takeIf { it in 0..2 }?.let { return it }
+        return guild(c.guildId)?.defaultNotifications?.coerceIn(0, 1) ?: 1
     }
 
     fun isUnread(c: Channel): Boolean {
@@ -156,14 +293,79 @@ class DiscordClient(context: Context, val userAgent: String) {
         return idCompare(last, read) > 0
     }
 
-    fun guildUnread(g: Guild): Boolean =
-        visibleChannels(g).any { it.isChattable && it.type != ChannelType.VOICE && isUnread(it) }
+    fun mentions(c: Channel): Int = mentionCounts[c.id] ?: 0
 
-    fun dmsUnread(): Boolean = dms.any { isUnread(it) }
+    fun guildUnread(g: Guild): Boolean =
+        !isGuildMuted(g.id) &&
+            visibleChannels(g).any { it.isChattable && it.type != ChannelType.VOICE && !isChannelMuted(it) && isUnread(it) }
+
+    fun guildMentions(g: Guild): Int =
+        g.channels.sumOf { mentionCounts[it.id] ?: 0 } + g.threads.sumOf { mentionCounts[it.id] ?: 0 }
+
+    fun dmsUnread(): Boolean = dms.any { isUnread(it) && !isChannelMuted(it) }
+
+    /** DMs with unread messages, for the server rail. */
+    fun unreadDms(): List<Channel> = sortedDms().filter { (mentionCounts[it.id] ?: 0) > 0 }
 
     /** DMs with the newest conversation first. */
     fun sortedDms(): List<Channel> =
         dms.sortedWith { a, b -> idCompare(lastMessage[b.id] ?: b.lastMessageId ?: b.id, lastMessage[a.id] ?: a.lastMessageId ?: a.id) }
+
+    fun friends(): List<Relationship> = relationships.filter { it.type == 1 }.sortedBy { it.user.displayName.lowercase() }
+
+    fun voiceIn(channelId: String): List<VoiceState> = voiceStates.values.filter { it.channelId == channelId }
+
+    /** Servers and folders in the order you set, or Discord's order. */
+    fun railEntries(): List<RailEntry> {
+        val byId = guilds.associateBy { it.id }
+        val order = prefs.serverOrder
+        val ordered = ArrayList<Guild>()
+        // Servers you joined since the order was saved go on top, like in Discord.
+        guilds.filter { it.id !in order }.let { ordered.addAll(it.reversed()) }
+        order.mapNotNullTo(ordered) { byId[it] }
+        val folderOf = HashMap<String, Folder>()
+        for (f in prefs.folders) for (id in f.guildIds) folderOf[id] = f
+        val out = ArrayList<RailEntry>()
+        val done = HashSet<String>()
+        for (g in ordered) {
+            val f = folderOf[g.id]
+            if (f == null) { out.add(RailEntry.Single(g)); continue }
+            if (!done.add(f.id)) continue
+            val inside = f.guildIds.mapNotNull { byId[it] }
+            if (inside.isNotEmpty()) out.add(RailEntry.Group(f, inside))
+        }
+        return out
+    }
+
+    /** Saves a new order of rail entries, for example after dragging one. */
+    fun saveRail(entries: List<RailEntry>) {
+        val ids = ArrayList<String>()
+        for (e in entries) when (e) {
+            is RailEntry.Single -> ids.add(e.guild.id)
+            is RailEntry.Group -> e.folder.guildIds.forEach { ids.add(it) }
+        }
+        prefs.setServerOrder(ids)
+        prefs.setFolders(prefs.folders, fromDiscord = false)
+    }
+
+    fun addToFolder(guildId: String, folderId: String?, newName: String?) {
+        val rest = prefs.folders.map { it.copy(guildIds = it.guildIds - guildId) }.filter { it.guildIds.isNotEmpty() }
+        val updated = if (folderId == null) {
+            rest + Folder(id = System.currentTimeMillis().toString(), name = newName?.ifBlank { null } ?: "Folder", guildIds = listOf(guildId))
+        } else {
+            rest.map { if (it.id == folderId) it.copy(guildIds = it.guildIds + guildId) else it }
+        }
+        prefs.setFolders(updated, fromDiscord = false)
+        saveRail(railEntries())
+    }
+
+    fun removeFromFolder(guildId: String) {
+        prefs.setFolders(prefs.folders.map { it.copy(guildIds = it.guildIds - guildId) }.filter { it.guildIds.isNotEmpty() }, fromDiscord = false)
+    }
+
+    fun renameFolder(folderId: String, name: String) {
+        prefs.setFolders(prefs.folders.map { if (it.id == folderId) it.copy(name = name) else it }, fromDiscord = false)
+    }
 
     // ---- Messages ----
 
@@ -172,8 +374,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (loading[channelId] == true) return
         val list = messagesOf(channelId)
         if (list.any { !it.pending }) {
-            // Already loaded; fetch what came while we were away.
-            refreshLatest(channelId)
+            if (hasNewer[channelId] != true) refreshLatest(channelId)
             return
         }
         loading[channelId] = true
@@ -186,6 +387,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                 list.addAll(got.reversed())
                 list.addAll(pending)
                 hasMore[channelId] = got.size >= 50
+                hasNewer.remove(channelId)
                 got.firstOrNull()?.let { bumpLast(channelId, it.id) }
                 markRead(channelId)
             } catch (e: Exception) {
@@ -205,12 +407,12 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val newest = list.lastOrNull { !it.pending }?.id
                 val fresh = got.reversed().filter { it.id !in known && idCompare(it.id, newest) > 0 }
                 if (fresh.size >= 50) {
-                    // Too much was missed to stitch together: start over from the newest page.
                     list.clear(); list.addAll(got.reversed()); hasMore[channelId] = true
                 } else {
                     val insertAt = list.indexOfFirst { it.pending }.let { if (it < 0) list.size else it }
                     list.addAll(insertAt, fresh)
                 }
+                hasNewer.remove(channelId)
                 got.forEach { remember(it) }
                 got.firstOrNull()?.let { bumpLast(channelId, it.id) }
                 markRead(channelId)
@@ -238,11 +440,83 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    fun send(channelId: String, text: String, replyTo: Message?, uploads: List<Upload>) {
+    /** After a jump into the past: loads the next newer page. */
+    fun loadNewer(channelId: String) {
+        val r = rest ?: return
+        if (loading[channelId] == true || hasNewer[channelId] != true) return
+        val list = messagesOf(channelId)
+        val newest = list.lastOrNull { !it.pending && !it.failed }?.id ?: return
+        loading[channelId] = true
+        scope.launch {
+            try {
+                val got = r.messagesAfter(channelId, newest).sortedWith { a, b -> idCompare(a.id, b.id) }
+                got.forEach { remember(it) }
+                val known = list.map { it.id }.toHashSet()
+                val insertAt = list.indexOfFirst { it.pending || it.failed }.let { if (it < 0) list.size else it }
+                list.addAll(insertAt, got.filter { it.id !in known })
+                if (got.size < 50) {
+                    hasNewer.remove(channelId)
+                    markRead(channelId)
+                }
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't load newer messages")
+            } finally {
+                loading[channelId] = false
+            }
+        }
+    }
+
+    /** Opens a channel at one message, loading the messages around it. */
+    fun jumpTo(channelId: String, messageId: String) {
+        val list = messagesOf(channelId)
+        if (list.any { it.id == messageId }) {
+            highlight[channelId] = messageId
+            return
+        }
+        val r = rest ?: return
+        loading[channelId] = true
+        scope.launch {
+            try {
+                val got = r.messagesAround(channelId, messageId).sortedWith { a, b -> idCompare(a.id, b.id) }
+                got.forEach { remember(it) }
+                list.clear()
+                list.addAll(got)
+                hasMore[channelId] = true
+                val latest = lastMessage[channelId]
+                hasNewer[channelId] = latest != null && got.none { it.id == latest } && idCompare(latest, got.lastOrNull()?.id) > 0
+                highlight[channelId] = messageId
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't find that message")
+            } finally {
+                loading[channelId] = false
+            }
+        }
+    }
+
+    /** Leaves an old part of the chat and goes back to the newest messages. */
+    fun jumpToPresent(channelId: String) {
+        messagesOf(channelId).removeAll { !it.pending && !it.failed }
+        hasNewer.remove(channelId)
+        loadMessages(channelId)
+    }
+
+    /** Looks up a channel the lists don't hold, such as a thread from a link. */
+    fun fetchChannel(channelId: String, then: (Channel?) -> Unit = {}) {
+        channel(channelId)?.let { then(it); return }
+        val r = rest ?: return then(null)
+        scope.launch {
+            val c = runCatching { Parse.channel(r.channel(channelId), null, users) }.getOrNull()
+            if (c != null) extraChannels[c.id] = c
+            then(c)
+        }
+    }
+
+    fun send(channelId: String, text: String, replyTo: Message?, uploads: List<Upload>, stickerIds: List<String> = emptyList()) {
         val r = rest ?: return
         val author = me ?: return
         val nonce = newNonce()
         val list = messagesOf(channelId)
+        if (hasNewer[channelId] == true) jumpToPresent(channelId)
         val temp = Message(
             id = nonce,
             channelId = channelId,
@@ -260,7 +534,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         list.add(temp)
         scope.launch {
             try {
-                val sent = r.send(channelId, text, nonce, replyTo?.id, uploads)
+                val sent = r.send(channelId, text, nonce, replyTo?.id, uploads, stickerIds)
                 upsert(sent)
                 readState[channelId] = sent.id
                 bumpLast(channelId, sent.id)
@@ -268,6 +542,32 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val i = list.indexOfFirst { it.nonce == nonce && it.pending }
                 if (i >= 0) list[i] = list[i].copy(pending = false, failed = true)
                 notice = errorText(e, "Message not sent")
+            }
+        }
+    }
+
+    fun sendVoice(channelId: String, ogg: ByteArray, seconds: Double, waveform: String) {
+        val r = rest ?: return
+        val author = me ?: return
+        val nonce = newNonce()
+        val list = messagesOf(channelId)
+        list.add(
+            Message(
+                id = nonce, channelId = channelId, author = author, content = "", nonce = nonce, pending = true,
+                timestamp = java.time.OffsetDateTime.now().toString(), flags = 8192,
+                attachments = listOf(Attachment("$nonce-0", "voice-message.ogg", "", null, ogg.size.toLong(), "audio/ogg", null, null, seconds, waveform)),
+            )
+        )
+        scope.launch {
+            try {
+                val sent = r.sendVoice(channelId, ogg, seconds, waveform, nonce)
+                upsert(sent)
+                readState[channelId] = sent.id
+                bumpLast(channelId, sent.id)
+            } catch (e: Exception) {
+                val i = list.indexOfFirst { it.nonce == nonce && it.pending }
+                if (i >= 0) list[i] = list[i].copy(pending = false, failed = true)
+                notice = errorText(e, "Voice message not sent")
             }
         }
     }
@@ -299,6 +599,21 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
+    fun pin(message: Message, on: Boolean) {
+        val r = rest ?: return
+        scope.launch {
+            try {
+                r.pin(message.channelId, message.id, on)
+                val list = messagesOf(message.channelId)
+                val i = list.indexOfFirst { it.id == message.id }
+                if (i >= 0) list[i] = list[i].copy(pinned = on)
+                notice = if (on) "Message pinned." else "Message unpinned."
+            } catch (e: Exception) {
+                notice = errorText(e, if (on) "Couldn't pin the message" else "Couldn't unpin the message")
+            }
+        }
+    }
+
     fun toggleReaction(message: Message, emojiKey: String) {
         val r = rest ?: return
         val mine = message.reactions.firstOrNull { it.apiKey == emojiKey }?.me == true
@@ -312,8 +627,9 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    /** Lets others see you typing. Sent at most every 8 seconds. */
+    /** Lets others see you typing. Sent at most every 8 seconds, and never when turned off. */
     fun startedTyping(channelId: String) {
+        if (!prefs.sendTyping) return
         val r = rest ?: return
         val now = System.currentTimeMillis()
         if (now - lastTypingSent < 8000) return
@@ -322,7 +638,9 @@ class DiscordClient(context: Context, val userAgent: String) {
     }
 
     fun markRead(channelId: String) {
-        if (!visible || openChannelId != channelId) return
+        if (!visible || openChannelId != channelId || hasNewer[channelId] == true) return
+        mentionCounts.remove(channelId)
+        onRead?.invoke(channelId)
         val last = lastMessage[channelId] ?: messagesOf(channelId).lastOrNull { !it.pending && !it.failed }?.id ?: return
         if (idCompare(last, readState[channelId]) <= 0) return
         readState[channelId] = last
@@ -334,6 +652,170 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
+    /** Marks channels as read without opening them, for example a whole server. */
+    fun markAllRead(channels: List<Channel>) {
+        val pairs = channels.mapNotNull { c ->
+            val last = lastMessage[c.id] ?: c.lastMessageId ?: return@mapNotNull null
+            if (idCompare(last, readState[c.id]) <= 0 && (mentionCounts[c.id] ?: 0) == 0) null else c.id to last
+        }
+        if (pairs.isEmpty()) return
+        pairs.forEach { (c, m) -> readState[c] = m; mentionCounts.remove(c); onRead?.invoke(c) }
+        val r = rest ?: return
+        scope.launch {
+            try {
+                pairs.chunked(100).forEach { r.ackBulk(it) }
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't mark as read")
+            }
+        }
+    }
+
+    fun markGuildRead(g: Guild) = markAllRead(g.channels + g.threads)
+
+    // ---- Notifications settings ----
+
+    private fun applySettingsLocally(guildId: String?, change: (GuildSettings) -> GuildSettings) {
+        val key = guildId ?: "@me"
+        guildSettings[key] = change(guildSettings[key] ?: GuildSettings(guildId))
+    }
+
+    private fun pushSettings(guildId: String?, body: JSONObject) {
+        val r = rest ?: return
+        scope.launch {
+            try {
+                val o = r.guildSettings(guildId, body)
+                guildSettings[guildId ?: "@me"] = Parse.guildSettings(o)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't change notification settings")
+            }
+        }
+    }
+
+    private fun muteConfig(muted: Boolean): Any =
+        if (muted) JSONObject().put("selected_time_window", -1).put("end_time", JSONObject.NULL) else JSONObject.NULL
+
+    fun muteGuild(guildId: String, muted: Boolean) {
+        applySettingsLocally(guildId) { it.copy(muted = muted) }
+        pushSettings(guildId, JSONObject().put("muted", muted).put("mute_config", muteConfig(muted)))
+    }
+
+    fun setGuildLevel(guildId: String, level: Int) {
+        applySettingsLocally(guildId) { it.copy(level = level) }
+        pushSettings(guildId, JSONObject().put("message_notifications", level))
+    }
+
+    fun muteChannel(c: Channel, muted: Boolean) {
+        applySettingsLocally(c.guildId) { s ->
+            val old = s.channels[c.id] ?: ChannelSettings()
+            s.copy(channels = s.channels + (c.id to old.copy(muted = muted)))
+        }
+        val o = JSONObject().put("muted", muted).put("mute_config", muteConfig(muted))
+        pushSettings(c.guildId, JSONObject().put("channel_overrides", JSONObject().put(c.id, o)))
+    }
+
+    fun setChannelLevel(c: Channel, level: Int) {
+        applySettingsLocally(c.guildId) { s ->
+            val old = s.channels[c.id] ?: ChannelSettings()
+            s.copy(channels = s.channels + (c.id to old.copy(level = level)))
+        }
+        pushSettings(c.guildId, JSONObject().put("channel_overrides", JSONObject().put(c.id, JSONObject().put("message_notifications", level))))
+    }
+
+    // ---- People ----
+
+    private fun presenceJson(): JSONObject {
+        val activities = JSONArray()
+        val custom = prefs.customStatus
+        if (custom.isNotBlank()) {
+            activities.put(JSONObject().put("type", 4).put("name", "Custom Status").put("state", custom))
+        }
+        return JSONObject().put("status", prefs.status).put("since", 0).put("activities", activities).put("afk", false)
+    }
+
+    fun setStatus(status: String, custom: String) {
+        prefs.setStatus(status)
+        prefs.setCustomStatus(custom.trim())
+        me?.id?.let { presence[it] = status; if (custom.isBlank()) customStatus.remove(it) else customStatus[it] = custom.trim() }
+        gateway?.sendOp(3, presenceJson())
+        val r = rest ?: return
+        scope.launch {
+            runCatching {
+                r.settings(
+                    JSONObject().put("status", status)
+                        .put("custom_status", if (custom.isBlank()) JSONObject.NULL else JSONObject().put("text", custom.trim()))
+                )
+            }
+        }
+    }
+
+    /** Opens the DM with someone, then calls [then] with its channel id. */
+    fun openDm(userId: String, then: (String) -> Unit) {
+        dms.firstOrNull { it.type == ChannelType.DM && it.recipients.singleOrNull()?.id == userId }?.let { then(it.id); return }
+        val r = rest ?: return
+        scope.launch {
+            try {
+                val c = Parse.channel(r.openDm(userId), null, users)
+                putChannel(c)
+                then(c.id)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't open the conversation")
+            }
+        }
+    }
+
+    fun addFriend(username: String, done: (Boolean) -> Unit) {
+        val r = rest ?: return
+        scope.launch {
+            try {
+                r.addFriend(username.trim().removePrefix("@"))
+                notice = "Friend request sent."
+                done(true)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't send the friend request")
+                done(false)
+            }
+        }
+    }
+
+    /** Accept a request (or send one to someone you know), block (type 2), or remove. */
+    fun relationship(userId: String, action: String) {
+        val r = rest ?: return
+        scope.launch {
+            try {
+                when (action) {
+                    "accept", "add" -> r.putRelationship(userId)
+                    "block" -> r.putRelationship(userId, 2)
+                    else -> r.removeRelationship(userId)
+                }
+            } catch (e: Exception) {
+                notice = errorText(e, "That didn't work")
+            }
+        }
+    }
+
+    /** Asks Discord for a server's member list as seen from [channelId], up to [upTo] people. */
+    fun subscribeMembers(guildId: String, channelId: String, upTo: Int = 99) {
+        val g = gateway ?: return
+        if (memberSub[guildId] != channelId) {
+            memberSub[guildId] = channelId
+            memberItems.remove(guildId)
+            memberLists.remove(guildId)
+        }
+        val ranges = JSONArray().put(JSONArray().put(0).put(99))
+        if (upTo > 99) {
+            val start = (upTo / 100) * 100
+            ranges.put(JSONArray().put(start - 100).put(start - 1))
+            ranges.put(JSONArray().put(start).put(start + 99))
+        }
+        g.sendOp(
+            14,
+            JSONObject().put("guild_id", guildId).put("typing", true).put("threads", true).put("activities", true)
+                .put("channels", JSONObject().put(channelId, ranges))
+        )
+    }
+
+    // ---- Small helpers ----
+
     private fun bumpLast(channelId: String, id: String) {
         if (idCompare(id, lastMessage[channelId]) > 0) lastMessage[channelId] = id
     }
@@ -342,7 +824,11 @@ class DiscordClient(context: Context, val userAgent: String) {
         users[m.author.id] = m.author
         m.mentions.forEach { users[it.id] = it }
         m.referenced?.let { users[it.author.id] = it.author }
+        val gid = m.guildId ?: channel(m.channelId)?.guildId
+        if (gid != null && m.member != null) members["$gid:${m.author.id}"] = m.member
     }
+
+    fun rememberAll(list: List<Message>) = list.forEach { remember(it) }
 
     private fun upsert(m: Message) {
         remember(m)
@@ -350,20 +836,30 @@ class DiscordClient(context: Context, val userAgent: String) {
         val i = list.indexOfFirst { it.id == m.id || (m.nonce != null && it.nonce == m.nonce && (it.pending || it.failed)) }
         if (i >= 0) {
             val old = list[i]
-            list[i] = m.copy(referenced = m.referenced ?: old.referenced)
-        } else if (list.isNotEmpty() || hasMore.containsKey(m.channelId)) {
+            list[i] = m.copy(referenced = m.referenced ?: old.referenced, member = m.member ?: old.member)
+        } else if (hasNewer[m.channelId] != true && (list.isNotEmpty() || hasMore.containsKey(m.channelId))) {
             val insertAt = list.indexOfFirst { it.pending || it.failed }.let { if (it < 0) list.size else it }
             list.add(insertAt, m)
         }
     }
 
-    private fun errorText(e: Exception, what: String): String = when (e) {
+    fun errorText(e: Exception, what: String): String = when (e) {
         is HttpException -> when (e.code) {
             403 -> "$what: you don't have permission."
             401 -> "$what: your sign-in stopped working."
             else -> "$what: ${e.discordMessage ?: "error ${e.code}"}"
         }
         else -> "$what. Check your connection."
+    }
+
+    private fun isMentioned(m: Message, c: Channel?): Boolean {
+        val myId = me?.id ?: return false
+        if (m.mentions.any { it.id == myId }) return true
+        val gid = c?.guildId ?: m.guildId ?: return false
+        val s = settingsFor(gid)
+        if (m.mentionEveryone && s?.suppressEveryone != true) return true
+        val mine = guild(gid)?.myRoles ?: return false
+        return m.mentionRoles.any { it in mine }
     }
 
     // ---- Live events (called on the network thread) ----
@@ -374,13 +870,33 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val parsed = parseReady(d)
                 scope.launch { applyReady(parsed) }
             }
+            "READY_SUPPLEMENTAL" -> {
+                val pres = HashMap<String, Pair<String, String?>>()
+                val mp = d.optJSONObject("merged_presences")
+                mp?.optJSONArray("friends").mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second } }
+                val gp = mp?.optJSONArray("guilds")
+                if (gp != null) for (i in 0 until gp.length()) gp.optJSONArray(i).mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second } }
+                val voice = ArrayList<Pair<String, VoiceState>>()
+                d.optJSONArray("guilds").mapObjects { g ->
+                    val gid = g.optString("id")
+                    g.optJSONArray("voice_states").mapObjects { v -> readVoice(v)?.let { voice.add("$gid:${it.userId}" to it) } }
+                }
+                scope.launch {
+                    pres.forEach { (id, p) -> presence[id] = p.first; p.second?.let { customStatus[id] = it } ?: customStatus.remove(id) }
+                    voice.forEach { (k, v) -> voiceStates[k] = v }
+                }
+            }
             "GUILD_CREATE" -> {
                 val myId = me?.id
                 val roles = d.optJSONArray("members").mapObjects { m ->
                     if (m.optJSONObject("user")?.optString("id") == myId || m.optString("user_id") == myId) m else null
                 }.firstOrNull()?.let { rolesOf(it) }
                 val g = Parse.guild(d, roles)
-                scope.launch { putGuild(g) }
+                val voice = d.optJSONArray("voice_states").mapObjects { readVoice(it) }
+                scope.launch {
+                    putGuild(g)
+                    voice.forEach { voiceStates["${g.id}:${it.userId}"] = it }
+                }
             }
             "GUILD_UPDATE" -> {
                 val id = d.optString("id")
@@ -394,6 +910,8 @@ class DiscordClient(context: Context, val userAgent: String) {
                             icon = d.str("icon"),
                             ownerId = d.str("owner_id") ?: old.ownerId,
                             roles = roles.ifEmpty { old.roles },
+                            description = d.str("description") ?: old.description,
+                            banner = d.str("banner"),
                         )
                     }
                 }
@@ -402,32 +920,40 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val id = d.optString("id")
                 if (!d.optBoolean("unavailable")) scope.launch { guilds.removeAll { it.id == id } }
             }
+            "GUILD_EMOJIS_UPDATE" -> {
+                val gid = d.optString("guild_id")
+                val emojis = d.optJSONArray("emojis").mapObjects { Parse.emoji(it, gid) }
+                scope.launch { updateGuild(gid) { it.copy(emojis = emojis) } }
+            }
+            "GUILD_STICKERS_UPDATE" -> {
+                val gid = d.optString("guild_id")
+                val stickers = d.optJSONArray("stickers").mapObjects { Parse.sticker(it, gid) }
+                scope.launch { updateGuild(gid) { it.copy(stickers = stickers) } }
+            }
             "GUILD_MEMBER_UPDATE" -> {
                 val myId = me?.id
-                if (d.optJSONObject("user")?.optString("id") == myId) {
-                    val gid = d.optString("guild_id")
-                    val roles = rolesOf(d)
-                    scope.launch {
-                        val i = guilds.indexOfFirst { it.id == gid }
-                        if (i >= 0) guilds[i] = guilds[i].copy(myRoles = roles)
-                    }
+                val gid = d.optString("guild_id")
+                val uid = d.optJSONObject("user")?.optString("id") ?: return
+                val info = Parse.member(d)
+                scope.launch {
+                    if (info != null) members["$gid:$uid"] = info
+                    if (uid == myId) updateGuild(gid) { it.copy(myRoles = info?.roles ?: it.myRoles) }
                 }
+            }
+            "GUILD_MEMBER_LIST_UPDATE" -> {
+                val gid = d.optString("guild_id")
+                val parsed = parseMemberOps(d)
+                scope.launch { applyMemberOps(gid, d.optInt("online_count"), d.optInt("member_count"), parsed) }
             }
             "GUILD_ROLE_CREATE", "GUILD_ROLE_UPDATE" -> {
                 val gid = d.optString("guild_id")
                 val role = d.optJSONObject("role")?.let { Parse.role(it) } ?: return
-                scope.launch {
-                    val i = guilds.indexOfFirst { it.id == gid }
-                    if (i >= 0) guilds[i] = guilds[i].copy(roles = guilds[i].roles.filter { it.id != role.id } + role)
-                }
+                scope.launch { updateGuild(gid) { g -> g.copy(roles = g.roles.filter { it.id != role.id } + role) } }
             }
             "GUILD_ROLE_DELETE" -> {
                 val gid = d.optString("guild_id")
                 val rid = d.optString("role_id")
-                scope.launch {
-                    val i = guilds.indexOfFirst { it.id == gid }
-                    if (i >= 0) guilds[i] = guilds[i].copy(roles = guilds[i].roles.filter { it.id != rid })
-                }
+                scope.launch { updateGuild(gid) { g -> g.copy(roles = g.roles.filter { it.id != rid }) } }
             }
             "CHANNEL_CREATE", "CHANNEL_UPDATE" -> {
                 val c = Parse.channel(d, null, users)
@@ -438,10 +964,27 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val gid = d.str("guild_id")
                 scope.launch {
                     if (gid == null) dms.removeAll { it.id == id }
-                    else {
-                        val i = guilds.indexOfFirst { it.id == gid }
-                        if (i >= 0) guilds[i] = guilds[i].copy(channels = guilds[i].channels.filter { it.id != id })
+                    else updateGuild(gid) { g -> g.copy(channels = g.channels.filter { it.id != id }) }
+                }
+            }
+            "THREAD_CREATE", "THREAD_UPDATE" -> {
+                val c = Parse.channel(d, null, users)
+                scope.launch { putThread(c) }
+            }
+            "THREAD_DELETE" -> {
+                val id = d.optString("id")
+                val gid = d.optString("guild_id")
+                scope.launch { updateGuild(gid) { g -> g.copy(threads = g.threads.filter { it.id != id }) } }
+            }
+            "THREAD_LIST_SYNC" -> {
+                val gid = d.optString("guild_id")
+                val threads = d.optJSONArray("threads").mapObjects { Parse.channel(it, gid) }
+                scope.launch {
+                    updateGuild(gid) { g ->
+                        val ids = threads.map { it.id }.toHashSet()
+                        g.copy(threads = g.threads.filter { it.id !in ids } + threads)
                     }
+                    threads.forEach { t -> t.lastMessageId?.let { bumpLast(t.id, it) } }
                 }
             }
             "MESSAGE_CREATE" -> {
@@ -461,6 +1004,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                     list[i] = full?.copy(
                         referenced = full.referenced ?: old.referenced,
                         reactions = if (d.has("reactions")) full.reactions else old.reactions,
+                        member = full.member ?: old.member,
                     ) ?: old.copy(embeds = embeds ?: old.embeds)
                 }
             }
@@ -497,8 +1041,15 @@ class DiscordClient(context: Context, val userAgent: String) {
             "MESSAGE_ACK" -> {
                 val cid = d.optString("channel_id")
                 val mid = d.optString("message_id")
-                scope.launch { if (idCompare(mid, readState[cid]) > 0) readState[cid] = mid }
+                val count = d.optInt("mention_count", 0)
+                scope.launch {
+                    if (idCompare(mid, readState[cid]) >= 0) {
+                        readState[cid] = mid
+                        if (count == 0) { mentionCounts.remove(cid); onRead?.invoke(cid) } else mentionCounts[cid] = count
+                    }
+                }
             }
+            "CHANNEL_PINS_UPDATE" -> Unit
             "TYPING_START" -> {
                 val cid = d.optString("channel_id")
                 val uid = d.optString("user_id")
@@ -520,29 +1071,147 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val u = Parse.user(d)
                 scope.launch { if (u.id == me?.id) me = u; users[u.id] = u }
             }
+            "PRESENCE_UPDATE" -> {
+                val p = readPresence(d) ?: return
+                d.optJSONObject("user")?.takeIf { it.has("username") }?.let { val u = Parse.user(it); scope.launch { users[u.id] = u } }
+                scope.launch {
+                    presence[p.first] = p.second.first
+                    p.second.second?.let { customStatus[p.first] = it } ?: customStatus.remove(p.first)
+                }
+            }
+            "RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE" -> {
+                val r = Parse.relationship(d, users) ?: return
+                scope.launch {
+                    users[r.user.id] = r.user
+                    val i = relationships.indexOfFirst { it.id == r.id }
+                    if (i >= 0) relationships[i] = r.copy(user = r.user) else relationships.add(r)
+                }
+            }
+            "RELATIONSHIP_REMOVE" -> {
+                val id = d.optString("id")
+                scope.launch { relationships.removeAll { it.id == id } }
+            }
+            "USER_GUILD_SETTINGS_UPDATE" -> {
+                val s = Parse.guildSettings(d)
+                scope.launch { guildSettings[s.guildId ?: "@me"] = s }
+            }
+            "VOICE_STATE_UPDATE" -> {
+                val gid = d.optString("guild_id")
+                val uid = d.optString("user_id")
+                val v = readVoice(d)
+                d.optJSONObject("member")?.optJSONObject("user")?.let { val u = Parse.user(it); scope.launch { users[u.id] = u } }
+                scope.launch { if (v == null) voiceStates.remove("$gid:$uid") else voiceStates["$gid:$uid"] = v }
+            }
         }
     }
 
-    private fun rolesOf(member: JSONObject): List<String> {
-        val a = member.optJSONArray("roles") ?: return emptyList()
-        return (0 until a.length()).map { a.optString(it) }
+    private fun readVoice(v: JSONObject): VoiceState? {
+        val cid = v.str("channel_id") ?: return null
+        return VoiceState(v.optString("user_id"), cid, v.optBoolean("self_mute"), v.optBoolean("self_deaf"))
+    }
+
+    /** userId to (status, custom status text). */
+    private fun readPresence(p: JSONObject): Pair<String, Pair<String, String?>>? {
+        val id = p.str("user_id") ?: p.optJSONObject("user")?.str("id") ?: return null
+        val custom = p.optJSONArray("activities").mapObjects { a ->
+            if (a.optInt("type") == 4) listOfNotNull(a.optJSONObject("emoji")?.str("name")?.takeIf { a.optJSONObject("emoji")?.str("id") == null }, a.str("state")).joinToString(" ").ifBlank { null } else null
+        }.firstOrNull()
+        return id to (p.optString("status", "offline") to custom)
+    }
+
+    private fun rolesOf(member: JSONObject): List<String> = Parse.strings(member.optJSONArray("roles"))
+
+    private fun updateGuild(gid: String, change: (Guild) -> Guild) {
+        val i = guilds.indexOfFirst { it.id == gid }
+        if (i >= 0) guilds[i] = change(guilds[i])
+    }
+
+    // Member list ops arrive on the network thread; they are parsed there and applied on main.
+    private sealed class MemberOp {
+        data class Sync(val start: Int, val items: List<MemberRow?>) : MemberOp()
+        data class Insert(val index: Int, val item: MemberRow?) : MemberOp()
+        data class Update(val index: Int, val item: MemberRow?) : MemberOp()
+        data class Delete(val index: Int) : MemberOp()
+        data class Invalidate(val start: Int, val end: Int) : MemberOp()
+    }
+
+    private class MemberOps(val ops: List<MemberOp>, val groups: List<Pair<String, Int>>, val infos: List<Triple<String, MemberInfo, User>>)
+
+    private fun memberRow(item: JSONObject?, infos: MutableList<Triple<String, MemberInfo, User>>): MemberRow? {
+        if (item == null) return null
+        item.optJSONObject("group")?.let { return MemberRow.Header(it.optString("id"), it.optInt("count")) }
+        val m = item.optJSONObject("member") ?: return null
+        val u = m.optJSONObject("user")?.let { Parse.user(it) } ?: return null
+        val info = Parse.member(m) ?: MemberInfo(null, emptyList())
+        infos.add(Triple(u.id, info, u))
+        val status = m.optJSONObject("presence")?.optString("status", "offline") ?: "offline"
+        return MemberRow.Person(u, info.nick, info.roles, status)
+    }
+
+    private fun parseMemberOps(d: JSONObject): MemberOps {
+        val infos = ArrayList<Triple<String, MemberInfo, User>>()
+        val ops = d.optJSONArray("ops").mapObjects { o ->
+            when (o.optString("op")) {
+                "SYNC" -> {
+                    val range = o.optJSONArray("range")
+                    val items = o.optJSONArray("items")
+                    val list = if (items == null) emptyList() else (0 until items.length()).map { memberRow(items.optJSONObject(it), infos) }
+                    MemberOp.Sync(range?.optInt(0) ?: 0, list)
+                }
+                "INSERT" -> MemberOp.Insert(o.optInt("index"), memberRow(o.optJSONObject("item"), infos))
+                "UPDATE" -> MemberOp.Update(o.optInt("index"), memberRow(o.optJSONObject("item"), infos))
+                "DELETE" -> MemberOp.Delete(o.optInt("index"))
+                "INVALIDATE" -> o.optJSONArray("range")?.let { MemberOp.Invalidate(it.optInt(0), it.optInt(1)) }
+                else -> null
+            }
+        }
+        val groups = d.optJSONArray("groups").mapObjects { it.optString("id") to it.optInt("count") }
+        return MemberOps(ops, groups, infos)
+    }
+
+    private fun applyMemberOps(gid: String, online: Int, total: Int, p: MemberOps) {
+        val list = memberItems.getOrPut(gid) { ArrayList() }
+        for ((uid, info, u) in p.infos) {
+            members["$gid:$uid"] = info
+            users[uid] = u
+        }
+        fun ensure(size: Int) { while (list.size < size) list.add(null) }
+        for (op in p.ops) when (op) {
+            is MemberOp.Sync -> { ensure(op.start + op.items.size); op.items.forEachIndexed { i, it -> list[op.start + i] = it } }
+            is MemberOp.Insert -> { ensure(op.index); list.add(op.index, op.item) }
+            is MemberOp.Update -> { ensure(op.index + 1); list[op.index] = op.item }
+            is MemberOp.Delete -> if (op.index < list.size) list.removeAt(op.index)
+            is MemberOp.Invalidate -> for (i in op.start..op.end) if (i < list.size) list[i] = null
+        }
+        for (row in list) if (row is MemberRow.Person) presence[row.user.id] = row.status
+        val size = p.groups.sumOf { it.second + 1 }
+        if (size > 0) { ensure(size); while (list.size > size) list.removeAt(list.size - 1) }
+        memberLists[gid] = MemberListState(list.filterNotNull(), online, total)
     }
 
     private class Ready(
         val me: User,
+        val email: String?,
         val users: List<User>,
         val guilds: List<Guild>,
         val dms: List<Channel>,
         val readState: Map<String, String>,
+        val mentions: Map<String, Int>,
+        val settings: List<GuildSettings>,
+        val relationships: List<Relationship>,
+        val voice: List<Pair<String, VoiceState>>,
+        val folders: List<Proto.RawFolder>?,
     )
 
     private fun parseReady(d: JSONObject): Ready {
-        val me = Parse.user(d.optJSONObject("user") ?: JSONObject())
+        val meJson = d.optJSONObject("user") ?: JSONObject()
+        val me = Parse.user(meJson)
         val userList = d.optJSONArray("users").mapObjects { Parse.user(it) }
         val userMap = HashMap<String, User>().apply { userList.forEach { put(it.id, it) }; put(me.id, me) }
         val merged = d.optJSONArray("merged_members")
         val guildArray = d.optJSONArray("guilds") ?: JSONArray()
         val guilds = ArrayList<Guild>()
+        val voice = ArrayList<Pair<String, VoiceState>>()
         for (i in 0 until guildArray.length()) {
             val g = guildArray.optJSONObject(i) ?: continue
             if (g.optBoolean("unavailable") && !g.has("channels")) continue
@@ -551,79 +1220,162 @@ class DiscordClient(context: Context, val userAgent: String) {
             }.firstOrNull() ?: g.optJSONArray("members").mapObjects { m ->
                 if (m.optJSONObject("user")?.optString("id") == me.id || m.optString("user_id") == me.id) m else null
             }.firstOrNull()
-            guilds.add(Parse.guild(g, mine?.let { rolesOf(it) }))
+            val guild = Parse.guild(g, mine?.let { rolesOf(it) })
+            guilds.add(guild)
+            g.optJSONArray("voice_states").mapObjects { v -> readVoice(v)?.let { voice.add("${guild.id}:${it.userId}" to it) } }
         }
         val dms = d.optJSONArray("private_channels").mapObjects { Parse.channel(it, null, userMap) }
         val reads = HashMap<String, String>()
-        val rs = d.opt("read_state")
-        val entries: JSONArray? = when (rs) {
+        val mentions = HashMap<String, Int>()
+        val entries: JSONArray? = when (val rs = d.opt("read_state")) {
             is JSONArray -> rs
             is JSONObject -> rs.optJSONArray("entries")
             else -> null
         }
         entries.mapObjects { e ->
-            // read_state_type 0 (or missing) is a channel; other types are not messages.
             if (e.optInt("read_state_type", 0) != 0) return@mapObjects null
             val id = e.optString("id")
             val last = e.str("last_message_id")
             if (id.isNotBlank() && last != null) reads[id] = last
+            val mc = e.optInt("mention_count")
+            if (mc > 0) mentions[id] = mc
             null
         }
-        return Ready(me, userList, guilds, dms, reads)
+        val settingsArray: JSONArray? = when (val us = d.opt("user_guild_settings")) {
+            is JSONArray -> us
+            is JSONObject -> us.optJSONArray("entries")
+            else -> null
+        }
+        val settings = settingsArray.mapObjects { Parse.guildSettings(it) }
+        val relationships = d.optJSONArray("relationships").mapObjects { Parse.relationship(it, userMap) }
+        // Server folders: newer accounts send them as protobuf, older ones as JSON.
+        val folders = d.str("user_settings_proto")?.let { b64 ->
+            runCatching { Proto.guildFolders(Base64.decode(b64, Base64.DEFAULT)) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() } ?: d.optJSONObject("user_settings")?.optJSONArray("guild_folders")?.let { a ->
+            a.mapObjects { f ->
+                Proto.RawFolder(
+                    id = if (f.isNull("id")) null else f.optString("id").toLongOrNull(),
+                    name = f.str("name"),
+                    color = if (f.isNull("color")) null else f.optLong("color"),
+                    guildIds = Parse.strings(f.optJSONArray("guild_ids")),
+                )
+            }
+        }
+        return Ready(me, meJson.str("email"), userList, guilds, dms, reads, mentions, settings, relationships, voice, folders)
     }
 
     private fun applyReady(r: Ready) {
         me = r.me
+        meEmail = r.email
         users[r.me.id] = r.me
         r.users.forEach { users[it.id] = it }
         r.dms.forEach { c -> c.recipients.forEach { users[it.id] = it } }
         guilds.clear(); guilds.addAll(r.guilds)
         dms.clear(); dms.addAll(r.dms)
         readState.clear(); readState.putAll(r.readState)
-        for (g in r.guilds) for (c in g.channels) c.lastMessageId?.let { bumpLast(c.id, it) }
+        mentionCounts.clear(); mentionCounts.putAll(r.mentions)
+        guildSettings.clear(); r.settings.forEach { guildSettings[it.guildId ?: "@me"] = it }
+        relationships.clear(); relationships.addAll(r.relationships)
+        r.voice.forEach { (k, v) -> voiceStates[k] = v }
+        presence[r.me.id] = prefs.status
+        if (prefs.customStatus.isNotBlank()) customStatus[r.me.id] = prefs.customStatus
+        for (g in r.guilds) {
+            for (c in g.channels) c.lastMessageId?.let { bumpLast(c.id, it) }
+            for (t in g.threads) t.lastMessageId?.let { bumpLast(t.id, it) }
+        }
         for (c in r.dms) c.lastMessageId?.let { bumpLast(c.id, it) }
+        // Keep following Discord's folders until you change them in Cordial.
+        val raw = r.folders
+        if (raw != null && (prefs.foldersFromDiscord || prefs.serverOrder.isEmpty())) {
+            prefs.setServerOrder(raw.flatMap { it.guildIds })
+            prefs.setFolders(
+                raw.filter { it.id != null && (it.guildIds.size > 1 || !it.name.isNullOrBlank()) }.map {
+                    Folder(it.id.toString(), it.name ?: "", it.guildIds, it.color?.toInt())
+                },
+                fromDiscord = true,
+            )
+        }
+        saveAccount()
         ready = true
-        // Catch up on the open channel after a fresh connection.
-        openChannelId?.let { if (messageLists[it]?.isNotEmpty() == true) refreshLatest(it) }
+        openChannelId?.let { if (messageLists[it]?.isNotEmpty() == true && hasNewer[it] != true) refreshLatest(it) }
+    }
+
+    private fun saveAccount() {
+        val u = me ?: return
+        val t = token ?: return
+        val acc = SavedAccount(u.id, u.displayName, Cdn.avatar(u, 64), t)
+        val i = accounts.indexOfFirst { it.id == u.id }
+        if (i >= 0) accounts[i] = acc else accounts.add(acc)
+        tokens.accounts = accounts.toList()
     }
 
     private fun putGuild(g: Guild) {
         val i = guilds.indexOfFirst { it.id == g.id }
         if (i >= 0) {
             val old = guilds[i]
-            guilds[i] = g.copy(myRoles = g.myRoles ?: old.myRoles)
+            guilds[i] = g.copy(myRoles = g.myRoles ?: old.myRoles, threads = g.threads.ifEmpty { old.threads })
         } else {
             guilds.add(g)
         }
         for (c in g.channels) c.lastMessageId?.let { bumpLast(c.id, it) }
+        for (t in g.threads) t.lastMessageId?.let { bumpLast(t.id, it) }
     }
 
     private fun putChannel(c: Channel) {
+        if (c.isThread) { putThread(c); return }
         if (c.isDm) {
             val i = dms.indexOfFirst { it.id == c.id }
             if (i >= 0) dms[i] = c else dms.add(c)
             return
         }
         val gid = c.guildId ?: return
-        val i = guilds.indexOfFirst { it.id == gid }
-        if (i < 0) return
-        val g = guilds[i]
-        guilds[i] = g.copy(channels = g.channels.filter { it.id != c.id } + c)
+        updateGuild(gid) { g -> g.copy(channels = g.channels.filter { it.id != c.id } + c) }
+    }
+
+    private fun putThread(c: Channel) {
+        val gid = c.guildId ?: return
+        updateGuild(gid) { g -> g.copy(threads = g.threads.filter { it.id != c.id } + c) }
+        if (extraChannels.containsKey(c.id)) extraChannels[c.id] = c
+        c.lastMessageId?.let { bumpLast(c.id, it) }
     }
 
     private fun onMessageCreate(m: Message) {
         remember(m)
         bumpLast(m.channelId, m.id)
-        if (m.author.id == me?.id) readState[m.channelId] = m.id
+        val mine = m.author.id == me?.id
+        if (mine) {
+            readState[m.channelId] = m.id
+            mentionCounts.remove(m.channelId)
+        }
         typing[m.channelId]?.let { list -> typing[m.channelId] = list.filter { it.userId != m.author.id } }
         upsert(m)
-        if (m.channelId == openChannelId) markRead(m.channelId)
+        val ch = channel(m.channelId)
+        val onScreen = visible && m.channelId == openChannelId
+        if (onScreen) markRead(m.channelId)
+        if (!mine && ch != null) {
+            val mentioned = ch.isDm || isMentioned(m, ch)
+            if (mentioned && !onScreen && !relationships.any { it.type == 2 && it.id == m.author.id }) {
+                mentionCounts[m.channelId] = (mentionCounts[m.channelId] ?: 0) + 1
+            }
+            val level = notifyLevel(ch)
+            val notify = !onScreen && prefs.notifications && when (level) {
+                0 -> true
+                1 -> mentioned
+                else -> false
+            }
+            if (notify && !relationships.any { it.type == 2 && it.id == m.author.id }) onNotify?.invoke(m, ch)
+        }
         // A DM we don't know yet: look it up so it shows in the list.
-        if (channel(m.channelId) == null) {
+        if (ch == null) {
             val r = rest ?: return
             scope.launch {
                 runCatching { r.channel(m.channelId) }.onSuccess { o ->
-                    putChannel(Parse.channel(o, null, users))
+                    val c = Parse.channel(o, null, users)
+                    putChannel(c)
+                    if (!mine && c.isDm) {
+                        mentionCounts[c.id] = (mentionCounts[c.id] ?: 0) + 1
+                        if (prefs.notifications && notifyLevel(c) == 0) onNotify?.invoke(m, c)
+                    }
                 }
             }
         }

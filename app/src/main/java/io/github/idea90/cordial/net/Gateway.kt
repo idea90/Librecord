@@ -25,6 +25,10 @@ class Gateway(
     private val onEvent: (type: String, data: JSONObject) -> Unit,
     private val onState: (State) -> Unit,
     private val onAuthFailed: () -> Unit,
+    /** Your status to send when connecting. */
+    private val presence: () -> JSONObject = {
+        JSONObject().put("status", "online").put("since", 0).put("activities", org.json.JSONArray()).put("afk", false)
+    },
 ) {
     enum class State { CONNECTING, CONNECTED, OFFLINE }
 
@@ -82,6 +86,13 @@ class Gateway(
         socket?.send(o.toString())
     }
 
+    /** Sends an op to Discord, for example a status change (3) or a member list request (14). */
+    fun sendOp(op: Int, d: JSONObject) {
+        send(JSONObject().put("op", op).put("d", d))
+    }
+
+    val isConnected: Boolean get() = socket != null
+
     private fun identify() {
         val d = JSONObject()
             .put("token", token)
@@ -92,11 +103,7 @@ class Gateway(
                 JSONObject().put("os", "Android").put("browser", "Cordial").put("device", "Cordial")
             )
             .put("compress", false)
-            .put(
-                "presence",
-                JSONObject().put("status", "online").put("since", 0)
-                    .put("activities", org.json.JSONArray()).put("afk", false)
-            )
+            .put("presence", presence())
         send(JSONObject().put("op", 2).put("d", d))
     }
 

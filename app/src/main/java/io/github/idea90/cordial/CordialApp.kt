@@ -1,11 +1,14 @@
 package io.github.idea90.cordial
 
 import android.app.Application
+import android.os.Build
 import android.webkit.WebSettings
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.ImageDecoderDecoder
+import coil.decode.VideoFrameDecoder
 import io.github.idea90.cordial.data.DiscordClient
+import io.github.idea90.cordial.notify.Notifier
 
 class CordialApp : Application(), ImageLoaderFactory {
 
@@ -16,10 +19,20 @@ class CordialApp : Application(), ImageLoaderFactory {
             .replace(Regex("Version/[\\d.]+ "), "")
     }
 
-    val client: DiscordClient by lazy { DiscordClient(this, userAgent) }
+    val client: DiscordClient by lazy {
+        DiscordClient(this, userAgent).also { c ->
+            c.onNotify = { m, ch -> notifier.show(m, ch) }
+            c.onRead = { id -> notifier.cancel(id) }
+        }
+    }
+
+    val notifier: Notifier by lazy { Notifier(this, client) }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
-        .components { add(ImageDecoderDecoder.Factory()) }
+        .components {
+            add(ImageDecoderDecoder.Factory())
+            add(VideoFrameDecoder.Factory())
+        }
         .crossfade(true)
         .build()
 }

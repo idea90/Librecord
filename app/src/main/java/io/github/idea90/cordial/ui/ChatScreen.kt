@@ -1,6 +1,20 @@
 package io.github.idea90.cordial.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import io.github.idea90.cordial.data.Channel
+import io.github.idea90.cordial.data.Permissions
+import kotlinx.coroutines.delay
+import java.io.File
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,6 +107,9 @@ private const val MAX_UPLOAD = 10L * 1024 * 1024
 
 private val quickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🎉")
 
+/** NSFW channels you said yes to in this run of the app. */
+private val nsfwOk = HashSet<String>()
+
 /** One row in the message list, newest first because the list grows upward. */
 private sealed class Row2 {
     abstract val key: String
@@ -103,6 +121,33 @@ private sealed class Row2 {
 @Composable
 fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
     val channel = c.channel(channelId)
+    if (channel != null && channel.nsfw && channelId !in nsfwOk) {
+        var ok by remember { mutableStateOf(false) }
+        if (!ok) {
+            Column(Modifier.fillMaxSize()) {
+                BackBar("#" + channel.name, onBack = onBack)
+                Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("This channel is marked 18+", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "It may have content that's not suitable for everyone.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = onBack) { Text("Go back") }
+                        Button(onClick = { nsfwOk.add(channelId); ok = true }) { Text("Continue") }
+                    }
+                }
+            }
+            return
+        }
+    }
+    ChatContent(c, channelId, channel, onBack)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, onBack: () -> Unit) {
+    val nav = LocalNav.current
     val messages = c.messagesOf(channelId)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -116,14 +161,25 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
+    var picker by remember { mutableStateOf(false) }
+    var reactPicker by remember { mutableStateOf<Message?>(null) }
+    var channelMenu by remember { mutableStateOf(false) }
+    var flashId by remember { mutableStateOf<String?>(null) }
+    val recorder = remember { VoiceRecorder(context.applicationContext) }
+    var recording by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf(0f) }
+    var recSeconds by remember { mutableIntStateOf(0) }
 
     DisposableEffect(channelId) {
         c.openChannelId = channelId
         c.loadMessages(channelId)
-        onDispose { if (c.openChannelId == channelId) c.openChannelId = null }
+        onDispose {
+            if (c.openChannelId == channelId) c.openChannelId = null
+            recorder.cancel()
+        }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
         scope.launch {
             for (uri in uris) {
                 val up = withContext(Dispatchers.IO) { readUpload(context, uri) }
@@ -133,6 +189,39 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                     else -> uploads.add(up)
                 }
             }
+        }
+    }
+
+    var photoUri by remember { mutableStateOf<Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = photoUri
+        if (ok && uri != null) scope.launch {
+            val up = withContext(Dispatchers.IO) { readUpload(context, uri) }
+            if (up != null) uploads.add(Upload("photo-${System.currentTimeMillis() / 1000}.jpg", "image/jpeg", up.bytes))
+        }
+    }
+    val openCamera = {
+        runCatching {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val f = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
+            photoUri = uri
+            camera.launch(uri)
+        }.onFailure { c.notice = "Couldn't open the camera." }
+    }
+
+    val startRecording = {
+        if (recorder.start()) { recording = true } else c.notice = "Couldn't start recording."
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else c.notice = "Cordial needs the microphone to record voice messages."
+    }
+    LaunchedEffect(recording) {
+        while (recording) {
+            level = recorder.sample()
+            recSeconds = recorder.seconds.toInt()
+            if (recorder.seconds >= 600) break
+            delay(100)
         }
     }
 
@@ -148,7 +237,7 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
         out
     }
 
-    // Load older messages when the top comes into view.
+    // Load older messages near the top, newer ones near the bottom when viewing the past.
     LaunchedEffect(channelId) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -158,11 +247,30 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
             if (nearTop) c.loadOlder(channelId)
         }
     }
+    LaunchedEffect(channelId) {
+        snapshotFlow { listState.firstVisibleItemIndex <= 3 }.distinctUntilChanged().collect { nearBottom ->
+            if (nearBottom && c.hasNewer[channelId] == true) c.loadNewer(channelId)
+        }
+    }
+
+    // Jump to a message someone opened (reply, link, search, pin), then flash it.
+    val target = c.highlight[channelId]
+    LaunchedEffect(target, rows.size) {
+        val id = target ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it is Row2.Msg && it.m.id == id }
+        if (index >= 0) {
+            listState.scrollToItem(index, -200)
+            flashId = id
+            c.highlight.remove(channelId)
+            delay(2000)
+            if (flashId == id) flashId = null
+        }
+    }
 
     // Follow new messages when already at the bottom.
     val newest = messages.lastOrNull()?.id
     LaunchedEffect(newest) {
-        if (listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+        if (c.hasNewer[channelId] != true && c.highlight[channelId] == null && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
     }
 
     val title = when {
@@ -170,7 +278,8 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
         channel.isDm -> channel.title
         else -> channel.name
     }
-    val prefix = if (channel != null && !channel.isDm) "# " else "@ "
+    val prefix = if (channel != null && !channel.isDm && !channel.isThread) "# " else if (channel?.isThread == true) "" else "@ "
+    val isGuildText = channel != null && !channel.isDm
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -183,7 +292,9 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                         }
                     },
                     title = {
-                        Column {
+                        Column(Modifier.clickable(enabled = channel?.type == ChannelType.DM) {
+                            channel?.recipients?.firstOrNull()?.let { nav.openProfile(it.id, null) }
+                        }) {
                             Text(
                                 if (channel?.type == ChannelType.GROUP_DM) title else prefix + title,
                                 maxLines = 1,
@@ -191,16 +302,32 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            val topic = channel?.topic
-                            if (!topic.isNullOrBlank()) {
+                            val sub = when {
+                                channel?.type == ChannelType.DM -> channel.recipients.firstOrNull()?.let { statusLabel(c.presence[it.id]) + (c.customStatus[it.id]?.let { s -> " · $s" } ?: "") }
+                                channel?.isThread == true -> channel.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
+                                else -> channel?.topic
+                            }
+                            if (!sub.isNullOrBlank()) {
                                 Text(
-                                    topic.replace('\n', ' '),
+                                    sub.replace('\n', ' '),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { nav.push("search/" + (channel?.guildId ?: "@me:$channelId")) }) {
+                            Icon(Icons.Filled.Search, contentDescription = "Search")
+                        }
+                        IconButton(onClick = { nav.push("pins/$channelId") }) { Icon(Icons2.Pin, contentDescription = "Pinned messages") }
+                        if (isGuildText) {
+                            IconButton(onClick = { nav.push("members/$channelId") }) { Icon(Icons2.People, contentDescription = "Members") }
+                        }
+                        if (channel != null) {
+                            IconButton(onClick = { channelMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -227,6 +354,11 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                                 onLongPress = { actionsFor = row.m },
                                 onOpenImage = { viewImage = it },
                                 onReact = { r -> if (!row.m.pending) c.toggleReaction(row.m, r.apiKey) },
+                                highlighted = flashId == row.m.id,
+                                onSwipeReply = if (row.m.pending || row.m.failed || (channel != null && !c.canSend(channel))) null else {
+                                    { editing = null; replyTo = row.m }
+                                },
+                                onSwipeBack = onBack,
                             )
                             is Row2.Day -> DayDivider(row.ts)
                         }
@@ -245,18 +377,51 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                         }
                     }
                 }
+                if (c.hasNewer[channelId] == true) {
+                    Surface(
+                        onClick = { c.jumpToPresent(channelId); scope.launch { listState.scrollToItem(0) } },
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("You're viewing older messages", style = MaterialTheme.typography.labelMedium)
+                            Text("  Jump to present", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else if (listState.firstVisibleItemIndex > 12) {
+                    IconButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                    ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Go to newest") }
+                }
             }
 
             TypingLine(c, channelId)
 
             if (channel != null && !c.canSend(channel)) {
                 Text(
-                    "You can't send messages in this channel.",
+                    if (channel.archived) "This thread is archived." else "You can't send messages in this channel.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
                         .navigationBarsPadding().padding(16.dp),
                 )
+            } else if (recording) {
+                RecordingBar(
+                    seconds = recSeconds,
+                    level = level,
+                    onCancel = { recorder.cancel(); recording = false },
+                    onSend = {
+                        recording = false
+                        val r = recorder.finish()
+                        if (r == null) c.notice = "That recording was too short." else c.sendVoice(channelId, r.first, r.second, r.third)
+                    },
+                )
             } else {
+                val suggestions = remember(text, channelId) { suggestionsFor(c, channel, text) }
+                SuggestionBar(c, suggestions) { text = applySuggestion(text, it) }
                 Composer(
                     text = text,
                     onText = {
@@ -267,16 +432,23 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                     replyTo = replyTo,
                     editing = editing,
                     uploads = uploads,
+                    canAttach = channel == null || channel.isDm || c.can(channel, Permissions.ATTACH_FILES),
                     onCancel = {
                         if (editing != null) text = ""
                         replyTo = null
                         editing = null
                     },
-                    onAttach = { picker.launch("*/*") },
+                    onAttach = { filePicker.launch("*/*") },
+                    onCamera = { openCamera() },
+                    onEmoji = { picker = true },
+                    onMic = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
+                        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    },
                     onRemoveUpload = { uploads.remove(it) },
                     onSend = {
                         val e = editing
-                        val body = text.trim()
+                        val body = resolveMentions(c, channel, text.trim())
                         if (e != null) {
                             if (body.isNotEmpty() && body != e.content) c.edit(e, body)
                             editing = null
@@ -293,8 +465,31 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
         }
     }
 
+    if (picker) {
+        PickerSheet(
+            c, channel?.guildId, reactOnly = false,
+            onEmoji = { e -> text = if (text.isEmpty() || text.endsWith(" ")) text + e.text else text + " " + e.text },
+            onGif = { url ->
+                picker = false
+                c.send(channelId, url, replyTo, emptyList()); replyTo = null
+                scope.launch { listState.animateScrollToItem(0) }
+            },
+            onSticker = { s ->
+                picker = false
+                c.send(channelId, "", replyTo, emptyList(), listOf(s.id)); replyTo = null
+                scope.launch { listState.animateScrollToItem(0) }
+            },
+            onClose = { picker = false },
+        )
+    }
+    reactPicker?.let { m ->
+        PickerSheet(c, channel?.guildId, reactOnly = true, onEmoji = { e -> reactPicker = null; c.toggleReaction(m, e.reactionKey) }, onClose = { reactPicker = null })
+    }
+    if (channelMenu && channel != null) ChannelMenuSheet(c, channel) { channelMenu = false }
+
     actionsFor?.let { m ->
         val mine = m.author.id == c.me?.id
+        val canManage = channel != null && (channel.isDm || c.can(channel, Permissions.MANAGE_MESSAGES))
         ModalBottomSheet(
             onDismissRequest = { actionsFor = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -306,57 +501,53 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
                 ) {
                     for (e in quickReactions) {
                         Box(
-                            Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                                 .clickable {
                                     actionsFor = null
                                     c.toggleReaction(m, e)
                                 },
                             contentAlignment = Alignment.Center,
-                        ) { Text(e, fontSize = 22.sp) }
+                        ) { Text(e, fontSize = 20.sp) }
                     }
+                    Box(
+                        Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .clickable { actionsFor = null; reactPicker = m },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons2.Emoji, contentDescription = "More reactions") }
                 }
             }
             val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+            @Composable
+            fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, color: Color = Color.Unspecified, onClick: () -> Unit) {
+                ListItem(
+                    headlineContent = { Text(label, color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurface else color) },
+                    leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else color) } },
+                    colors = itemColors,
+                    modifier = Modifier.clickable { actionsFor = null; onClick() },
+                )
+            }
             if (m.failed) {
-                ListItem(
-                    headlineContent = { Text("Remove unsent message") },
-                    colors = itemColors,
-                    modifier = Modifier.clickable { actionsFor = null; c.discardFailed(m) },
-                )
+                item("Remove unsent message", Icons.Filled.Close) { c.discardFailed(m) }
             } else if (!m.pending) {
-                ListItem(
-                    headlineContent = { Text("Reply") },
-                    colors = itemColors,
-                    modifier = Modifier.clickable {
-                        actionsFor = null; editing = null; replyTo = m
-                    },
-                )
-                if (mine && m.isNormal()) {
-                    ListItem(
-                        headlineContent = { Text("Edit") },
-                        colors = itemColors,
-                        modifier = Modifier.clickable {
-                            actionsFor = null; replyTo = null; editing = m; text = m.content
-                        },
-                    )
+                if (channel == null || c.canSend(channel)) item("Reply", Icons2.Reply) { editing = null; replyTo = m }
+                if (mine && m.isNormal()) item("Edit", Icons2.Edit) { replyTo = null; editing = m; text = m.content }
+                m.thread?.let { t -> item("Open thread", Icons2.Thread) { nav.openChannel(t.id) } }
+                if (canManage && m.isNormal()) item(if (m.pinned) "Unpin" else "Pin", Icons2.Pin) { c.pin(m, !m.pinned) }
+                item("Copy link", Icons2.Link) {
+                    clipboard.setText(AnnotatedString(messageLink(channel?.guildId, channelId, m.id)))
+                    c.notice = "Link copied."
                 }
             }
             if (m.content.isNotEmpty()) {
-                ListItem(
-                    headlineContent = { Text("Copy text") },
-                    colors = itemColors,
-                    modifier = Modifier.clickable {
-                        actionsFor = null
-                        clipboard.setText(AnnotatedString(m.content))
-                    },
-                )
+                item("Copy text", Icons2.Copy) { clipboard.setText(AnnotatedString(m.content)) }
             }
-            if (mine && !m.pending && !m.failed) {
-                ListItem(
-                    headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                    colors = itemColors,
-                    modifier = Modifier.clickable { actionsFor = null; confirmDelete = m },
-                )
+            for (a in m.attachments.take(4)) {
+                item("Save ${a.filename}", Icons2.Download) {
+                    c.notice = if (saveFile(context, a.url, a.filename, a.isImage)) "Saving ${a.filename}." else "Couldn't save that file."
+                }
+            }
+            if ((mine || canManage) && !m.pending && !m.failed) {
+                item("Delete", null, MaterialTheme.colorScheme.error) { confirmDelete = m }
             }
             Box(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }
@@ -376,26 +567,34 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
         )
     }
 
-    viewImage?.let { url -> ImageViewer(url) { viewImage = null } }
+    viewImage?.let { url -> ImageViewer(url, onSave = {
+        val name = Uri.parse(url).lastPathSegment ?: "image.png"
+        c.notice = if (saveFile(context, url, name, true)) "Saving $name to Pictures/Cordial." else "Couldn't save that image."
+    }) { viewImage = null } }
 }
 
 @Composable
-private fun TypingLine(c: DiscordClient, channelId: String) {
-    val names = c.typing[channelId].orEmpty().map { it.name }
-    if (names.isEmpty()) return
-    val text = when (names.size) {
-        1 -> "${names[0]} is typing…"
-        2 -> "${names[0]} and ${names[1]} are typing…"
-        else -> "Several people are typing…"
+private fun RecordingBar(seconds: Int, level: Float, onCancel: () -> Unit, onSend: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel recording") }
+            Box(
+                Modifier.size((10 + 14 * level).dp).clip(CircleShape).background(MaterialTheme.colorScheme.error)
+            )
+            Text(
+                "Recording  " + Format.duration(seconds),
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                fontWeight = FontWeight.Medium,
+            )
+            IconButton(
+                onClick = onSend,
+                colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message") }
+        }
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-    )
 }
 
 @Composable
@@ -406,8 +605,12 @@ private fun Composer(
     replyTo: Message?,
     editing: Message?,
     uploads: List<Upload>,
+    canAttach: Boolean,
     onCancel: () -> Unit,
     onAttach: () -> Unit,
+    onCamera: () -> Unit,
+    onEmoji: () -> Unit,
+    onMic: () -> Unit,
     onRemoveUpload: (Upload) -> Unit,
     onSend: () -> Unit,
 ) {
@@ -450,14 +653,16 @@ private fun Composer(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                if (editing == null) {
+                val empty = text.isBlank() && uploads.isEmpty()
+                if (editing == null && canAttach) {
                     IconButton(
                         onClick = onAttach,
                         colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) { Icon(Icons.Filled.Add, contentDescription = "Attach files") }
+                    if (empty) IconButton(onClick = onCamera) { Icon(Icons2.Camera, contentDescription = "Take a photo") }
                 }
                 TextField(
                     value = text,
@@ -465,25 +670,37 @@ private fun Composer(
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 6,
                     shape = RoundedCornerShape(22.dp),
+                    trailingIcon = {
+                        IconButton(onClick = onEmoji) { Icon(Icons2.Emoji, contentDescription = "Emoji, GIFs and stickers") }
+                    },
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
-                val canSend = text.isNotBlank() || uploads.isNotEmpty()
-                IconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save" else "Send")
+                if (empty && editing == null && canAttach) {
+                    IconButton(
+                        onClick = onMic,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) { Icon(Icons2.Mic, contentDescription = "Record a voice message") }
+                } else {
+                    IconButton(
+                        onClick = onSend,
+                        enabled = !empty,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save" else "Send")
+                    }
                 }
             }
         }
@@ -491,7 +708,26 @@ private fun Composer(
 }
 
 @Composable
-private fun ImageViewer(url: String, onClose: () -> Unit) {
+private fun TypingLine(c: DiscordClient, channelId: String) {
+    val names = c.typing[channelId].orEmpty().map { it.name }
+    if (names.isEmpty()) return
+    val text = when (names.size) {
+        1 -> "${names[0]} is typing…"
+        2 -> "${names[0]} and ${names[1]} are typing…"
+        else -> "Several people are typing…"
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun ImageViewer(url: String, onSave: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
@@ -520,6 +756,11 @@ private fun ImageViewer(url: String, onClose: () -> Unit) {
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
                 colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0x66000000), contentColor = Color.White),
             ) { Icon(Icons.Filled.Close, contentDescription = "Close") }
+            IconButton(
+                onClick = onSave,
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0x66000000), contentColor = Color.White),
+            ) { Icon(Icons2.Download, contentDescription = "Save image") }
         }
     }
 }
