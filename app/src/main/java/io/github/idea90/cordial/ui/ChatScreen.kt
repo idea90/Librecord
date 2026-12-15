@@ -229,8 +229,12 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     // Rows for the list, newest first, with a date line above each day's first message.
     val rows = run {
         val out = ArrayList<Row2>(messages.size + 8)
+        val seen = HashSet<String>()
         for (i in messages.indices.reversed()) {
             val m = messages[i]
+            // A message can briefly be in the list twice (a send racing the gateway); show it once.
+            if (!seen.add(m.id)) continue
+
             val prev = messages.getOrNull(i - 1)
             out.add(Row2.Msg(m, groupsWith(prev, m)))
             if (prev == null || !Format.sameDay(prev.timestamp, m.timestamp)) out.add(Row2.Day(m.timestamp, m.id))

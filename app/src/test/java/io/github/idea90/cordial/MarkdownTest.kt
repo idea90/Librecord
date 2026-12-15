@@ -71,4 +71,13 @@ class MarkdownTest {
     @Test fun spoiler() {
         assertEquals(listOf(Span.Text("secret", Style(spoiler = true))), Markdown.inline("||secret||"))
     }
+
+    @Test fun subtextListsTimestampsCommands() {
+        val blocks = Markdown.parse("-# small\n- one\n* two")
+        assertEquals(Block.Subtext(listOf(Span.Text("small"))), blocks[0])
+        assertEquals(Block.Paragraph(listOf(Span.Text("\u2022 one\n\u2022 two"))), blocks[1])
+        assertTrue(Markdown.inline("at <t:1700000000:R>").contains(Span.Timestamp(1700000000, 'R')))
+        assertTrue(Markdown.inline("run </daily:123>").contains(Span.Command("daily")))
+        assertTrue(Markdown.inline("[docs](<https://x.org>)").contains(Span.Link("https://x.org", "docs")))
+    }
 }

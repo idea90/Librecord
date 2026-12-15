@@ -377,7 +377,7 @@ private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, dele
                 modifier = Modifier.padding(start = 6.dp),
             )
             Text(
-                previewText(ref).replace('\n', ' '),
+                previewText(ref, c).replace('\n', ' '),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -438,6 +438,11 @@ private fun MarkdownBlocks(c: DiscordClient, m: Message?, blocks: List<Markdown.
                     2 -> MaterialTheme.typography.titleMedium
                     else -> MaterialTheme.typography.titleSmall
                 }.copy(fontWeight = FontWeight.Bold),
+                revealed,
+            )
+            is Markdown.Block.Subtext -> RichText(
+                c, m, b.spans,
+                MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                 revealed,
             )
             is Markdown.Block.Quote -> Row(Modifier.height(IntrinsicSize.Min).padding(vertical = 2.dp)) {
@@ -531,6 +536,9 @@ private fun RichText(
                 is Markdown.Span.ChannelMention -> put("#" + (c.channel(s.id)?.title ?: "unknown"), mentionStyle)
                 is Markdown.Span.RoleMention -> put("@" + (c.roleName(s.id) ?: "role"), mentionStyle)
                 is Markdown.Span.Everyone -> put(s.text, mentionStyle)
+                is Markdown.Span.Command -> put("/" + s.name, mentionStyle)
+                is Markdown.Span.Timestamp -> put(Format.discordTime(s.seconds, s.format), SpanStyle(background = codeBg))
+
                 is Markdown.Span.Emoji -> {
                     if (hidden) put(":${s.name}:") else {
                         val key = "emoji$index"

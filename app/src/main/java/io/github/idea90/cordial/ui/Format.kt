@@ -44,7 +44,37 @@ object Format {
         }
     }
 
+    /** A Discord <t:…> timestamp in the reader's own time zone and clock. */
+    fun discordTime(seconds: Long, f: Char): String {
+        val t = runCatching { java.time.Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()) }.getOrNull() ?: return seconds.toString()
+        return when (f) {
+            't' -> t.format(time)
+            'T' -> t.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM))
+            'd' -> t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+            'D' -> t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+            'F' -> t.format(DateTimeFormatter.ofPattern("EEEE")) + ", " + t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)) + " " + t.format(time)
+            'R' -> relative(seconds)
+            else -> t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)) + " " + t.format(time)
+        }
+    }
+
+    private fun relative(seconds: Long): String {
+        val diff = seconds - System.currentTimeMillis() / 1000
+        val a = kotlin.math.abs(diff)
+        val (n, unit) = when {
+            a < 60 -> a to "second"
+            a < 3600 -> a / 60 to "minute"
+            a < 86400 -> a / 3600 to "hour"
+            a < 86400 * 30 -> a / 86400 to "day"
+            a < 86400 * 365 -> a / (86400 * 30) to "month"
+            else -> a / (86400 * 365) to "year"
+        }
+        val words = "$n $unit" + if (n == 1L) "" else "s"
+        return if (diff >= 0) "in $words" else "$words ago"
+    }
+
     /** When a message was sent, from its id: the time today, the weekday this week, else the date. */
+
     fun idTime(id: String): String {
         val ms = (id.toLongOrNull() ?: return "") ushr 22
         val t = java.time.Instant.ofEpochMilli(ms + 1420070400000L).atZone(ZoneId.systemDefault())
@@ -79,9 +109,25 @@ object Format {
     }
 }
 
+/** Discord's mention and timestamp markup turned into readable words, for previews and notifications. */
+fun plainMentions(text: String, m: io.github.idea90.cordial.data.Message?, c: io.github.idea90.cordial.data.DiscordClient? = null): String =
+    text.replace(Regex("<a?:(\\w+):\\d+>"), ":$1:")
+        .replace(Regex("<@!?(\\d+)>")) { r ->
+            val id = r.groupValues[1]
+            "@" + (m?.mentions?.firstOrNull { it.id == id }?.displayName ?: c?.user(id)?.displayName ?: "someone")
+        }
+        .replace(Regex("<@&(\\d+)>")) { r -> "@" + (c?.roleName(r.groupValues[1]) ?: "role") }
+        .replace(Regex("<#(\\d+)>")) { r -> "#" + (c?.channel(r.groupValues[1])?.name?.ifBlank { null } ?: "channel") }
+        .replace(Regex("</([\\w -]+):\\d+>"), "/$1")
+        .replace(Regex("<t:(-?\\d+)(?::[tTdDfFR])?>")) { r ->
+            r.groupValues[1].toLongOrNull()?.let {
+                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it * 1000))
+            } ?: r.value
+        }
+
 /** A one-line version of a message for notifications and lists. */
-fun previewText(m: io.github.idea90.cordial.data.Message): String {
-    val text = m.content.replace(Regex("<a?:(\\w+):\\d+>"), ":$1:").trim()
+fun previewText(m: io.github.idea90.cordial.data.Message, c: io.github.idea90.cordial.data.DiscordClient? = null): String {
+    val text = plainMentions(m.content, m, c).trim()
     if (text.isNotEmpty()) return text
     if (m.flags and 8192 != 0) return "Voice message"
     if (m.stickers.isNotEmpty()) return "Sticker: ${m.stickers.first().name}"
@@ -94,7 +140,8 @@ fun previewText(m: io.github.idea90.cordial.data.Message): String {
     }
     if (m.embeds.isNotEmpty()) return m.embeds.first().title ?: m.embeds.first().description ?: "Link"
     componentText(m.components)?.let { t ->
-        return t.replace(Regex("<a?:(\\w+):\\d+>"), ":$1:").lines().firstOrNull { it.isNotBlank() }?.trim() ?: "Message"
+        return plainMentions(t, m, c).lines().firstOrNull { it.isNotBlank() }?.trim()?.removePrefix("### ")?.removePrefix("## ")?.removePrefix("# ") ?: "Message"
+
     }
     return "Message"
 }

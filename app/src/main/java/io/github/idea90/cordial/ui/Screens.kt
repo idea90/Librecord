@@ -311,7 +311,8 @@ fun MembersScreen(c: DiscordClient, channelId: String) {
         val rows = state?.rows
         if (rows == null) { CenterNote("", loading = true); return@Column }
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(rows.size, key = { i -> rows[i].let { r -> if (r is MemberRow.Person) "p" + r.user.id else "h" + (r as MemberRow.Header).id + i } }) { i ->
+            // Keyed by position: list updates can briefly hold the same person twice, and duplicate keys crash.
+            items(rows.size, key = { i -> rows[i].let { r -> if (r is MemberRow.Person) "p${r.user.id}:$i" else "h" + (r as MemberRow.Header).id + i } }) { i ->
                 when (val r = rows[i]) {
                     is MemberRow.Header -> {
                         val name = when (r.id) {
@@ -425,25 +426,30 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
     var more by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
     var archived by remember { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun load(reset: Boolean) {
-        if (loading) return
+        // A reset (switching Active and Older) wins over a page still loading.
+        if (loading && !reset) return
         loading = true
-        if (reset) { posts.clear(); more = true }
+        if (reset) { posts.clear(); more = true; generation++ }
+        val gen = generation
         scope.launch {
             try {
                 val page = loadThreads(c, channelId, forum?.guildId, posts.size, archived)
+                if (gen != generation) return@launch
                 posts.addAll(page.threads.filter { p -> posts.none { it.id == p.id } })
                 more = page.more
                 error = null
             } catch (e: Exception) {
-                error = c.errorText(e, "Couldn't load posts")
+                if (gen == generation) error = c.errorText(e, "Couldn't load posts")
             }
-            loading = false
+            if (gen == generation) loading = false
         }
     }
+
     LaunchedEffect(channelId, archived) { load(true) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         BackBar(forum?.name ?: "Forum", forum?.topic?.replace('\n', ' '), onBack = { nav.back() })

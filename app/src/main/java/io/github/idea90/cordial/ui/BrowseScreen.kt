@@ -314,7 +314,7 @@ private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClic
     val lastId = c.lastMessage[ch.id] ?: ch.lastMessageId
     val last = c.messagesOf(ch.id).lastOrNull { !it.pending && !it.failed }
     val preview = when {
-        last != null -> (if (last.author.id == c.me?.id) "You: " else if (ch.type == ChannelType.GROUP_DM) last.author.displayName + ": " else "") + previewText(last)
+        last != null -> (if (last.author.id == c.me?.id) "You: " else if (ch.type == ChannelType.GROUP_DM) last.author.displayName + ": " else "") + previewText(last, c)
         ch.type == ChannelType.GROUP_DM -> "${ch.recipients.size + 1} members"
         single != null -> c.customStatus[single.id] ?: statusLabel(c.presence[single.id])
         else -> ""

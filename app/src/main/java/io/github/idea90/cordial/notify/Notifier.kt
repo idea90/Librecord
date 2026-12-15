@@ -39,7 +39,7 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
 
     fun show(m: Message, ch: Channel) {
         val list = lines.getOrPut(ch.id) { ArrayList() }
-        list.add(Line(previewText(m), System.currentTimeMillis(), m.author))
+        list.add(Line(previewText(m, client), System.currentTimeMillis(), m.author))
         while (list.size > 7) list.removeAt(0)
         val key = m.author.id
         if (icons.containsKey(key)) {

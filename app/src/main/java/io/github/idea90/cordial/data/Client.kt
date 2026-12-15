@@ -436,7 +436,12 @@ class DiscordClient(context: Context, val userAgent: String) {
             try {
                 val got = r.messages(channelId, before = oldest)
                 got.forEach { remember(it) }
-                list.addAll(0, got.reversed())
+                // The list may have been replaced (a jump or refresh) while this page loaded.
+                if (list.firstOrNull { !it.pending }?.id == oldest) {
+                    val known = list.map { it.id }.toHashSet()
+                    list.addAll(0, got.reversed().filter { it.id !in known })
+                }
+
                 hasMore[channelId] = got.size >= 50
             } catch (e: Exception) {
                 notice = errorText(e, "Couldn't load older messages")

@@ -179,14 +179,15 @@ private fun EmojiGrid(c: DiscordClient, guildId: String?, query: String, recent:
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        for ((title, list) in sections) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "h$title") {
+        for ((si, section) in sections.withIndex()) {
+            val (title, list) = section
+            item(span = { GridItemSpan(maxLineSpan) }, key = "h$si") {
                 Text(
                     title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
                 )
             }
-            items(list, key = { title + it.text }) { e ->
+            items(list.distinctBy { it.text }, key = { "$si:" + it.text }) { e ->
                 Box(
                     Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).clickable { onPick(e) },
                     contentAlignment = Alignment.Center,
@@ -221,7 +222,7 @@ private fun GifGrid(c: DiscordClient, query: String, onPick: (String) -> Unit) {
                 val h = o.optInt("height", 1).coerceAtLeast(1)
                 val preview = o.optString("gif_src").ifBlank { o.optString("preview") }
                 Gif(o.optString("url"), preview, w.toFloat() / h)
-            }.filter { it.url.isNotBlank() && it.preview.isNotBlank() }
+            }.filter { it.url.isNotBlank() && it.preview.isNotBlank() }.distinctBy { it.url }
         } catch (e: Exception) {
             failed = true
         }
@@ -353,7 +354,7 @@ fun SuggestionBar(c: DiscordClient, items: List<Suggestion>, onPick: (Suggestion
     if (items.isEmpty()) return
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         LazyColumn(Modifier.fillMaxWidth().height((items.size.coerceAtMost(4) * 48).dp)) {
-            items(items, key = { it.label + it.hashCode() }) { s ->
+            items(items) { s ->
                 Row(
                     Modifier.fillMaxWidth().height(48.dp).clickable { onPick(s) }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,

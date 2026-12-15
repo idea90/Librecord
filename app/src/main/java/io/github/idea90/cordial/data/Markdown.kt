@@ -24,6 +24,10 @@ object Markdown {
         data class RoleMention(val id: String, override val style: Style = Style()) : Span()
         data class Emoji(val name: String, val id: String, val animated: Boolean, override val style: Style = Style()) : Span()
         data class Everyone(val text: String, override val style: Style = Style()) : Span()
+        /** <t:seconds:format>, shown in the reader's own time. */
+        data class Timestamp(val seconds: Long, val format: Char, override val style: Style = Style()) : Span()
+        /** </name:id>, a slash command someone can run. */
+        data class Command(val name: String, override val style: Style = Style()) : Span()
     }
 
     sealed class Block {
@@ -31,6 +35,8 @@ object Markdown {
         data class Quote(val spans: List<Span>) : Block()
         data class Code(val language: String, val text: String) : Block()
         data class Heading(val level: Int, val spans: List<Span>) : Block()
+        /** "-# text": small grey text under a message. */
+        data class Subtext(val spans: List<Span>) : Block()
     }
 
     fun parse(content: String): List<Block> {
@@ -89,6 +95,10 @@ object Markdown {
                     flushPara()
                     quote.append(line.removePrefix(">").removePrefix(" ")).append('\n')
                 }
+                line.startsWith("-# ") -> {
+                    flushPara(); flushQuote()
+                    out.add(Block.Subtext(inline(line.removePrefix("-# "))))
+                }
                 Regex("^(#{1,3}) (.+)$").matches(line) -> {
                     flushPara(); flushQuote()
                     val m = Regex("^(#{1,3}) (.+)$").find(line)!!
@@ -96,7 +106,9 @@ object Markdown {
                 }
                 else -> {
                     flushQuote()
-                    para.append(line)
+                    // Lists: "- item" and "* item" become bullets, keeping any indent.
+                    val bullet = Regex("^(\\s*)[-*] (.*)$").find(line)
+                    para.append(if (bullet != null) bullet.groupValues[1] + "• " + bullet.groupValues[2] else line)
                     if (!last) para.append('\n')
                 }
             }
@@ -109,7 +121,9 @@ object Markdown {
     private val mention = Regex("^<(@!?|#|@&)(\\d+)>")
     private val customEmoji = Regex("^<(a?):(\\w{1,32}):(\\d+)>")
     private val angleUrl = Regex("^<(https?://[^\\s>]+)>")
-    private val maskedLink = Regex("^\\[([^\\]\\n]+)]\\((https?://[^\\s)]+)\\)")
+    private val maskedLink = Regex("^\\[([^\\]\\n]+)]\\(<?(https?://[^\\s)>]+)>?\\)")
+    private val timestamp = Regex("^<t:(-?\\d{1,13})(?::([tTdDfFR]))?>")
+    private val command = Regex("^</([\\w -]{1,96}):\\d+>")
 
     fun inline(text: String, style: Style = Style()): List<Span> {
         val out = ArrayList<Span>()
@@ -162,7 +176,22 @@ object Markdown {
                     i += m.value.length
                     continue
                 }
+                val mstamp = timestamp.find(rest)
+                if (mstamp != null) {
+                    flush()
+                    out.add(Span.Timestamp(mstamp.groupValues[1].toLong(), mstamp.groupValues[2].firstOrNull() ?: 'f', style))
+                    i += mstamp.value.length
+                    continue
+                }
+                val mcommand = command.find(rest)
+                if (mcommand != null) {
+                    flush()
+                    out.add(Span.Command(mcommand.groupValues[1], style))
+                    i += mcommand.value.length
+                    continue
+                }
                 val mangleUrl = angleUrl.find(rest)
+
                 if (mangleUrl != null) {
                     val m = mangleUrl
                     flush()
