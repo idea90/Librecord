@@ -263,7 +263,8 @@ fun MessageItem(
                             )
                         }
                     }
-                    if (m.content.isNotBlank()) MessageBody(c, m)
+                    // A message that is only a GIF or image link shows the picture without the link, as in Discord.
+                    if (m.content.isNotBlank() && !(c.prefs.showEmbeds && mediaOnlyLabel(m) != null)) MessageBody(c, m)
                     if (bubbles) {
                         Text(
                             Format.clock(m.timestamp) + if (m.editedTimestamp != null) " · edited" else "",

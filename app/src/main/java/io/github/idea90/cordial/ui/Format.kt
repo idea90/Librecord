@@ -126,7 +126,27 @@ fun plainMentions(text: String, m: io.github.idea90.cordial.data.Message?, c: io
         }
 
 /** A one-line version of a message for notifications and lists. */
+/**
+ * "GIF", "Image" or "Video" when a message is nothing but a link to media that Discord shows in place,
+ * as Discord hides the link text then. Null for anything else, YouTube links included.
+ */
+fun mediaOnlyLabel(m: io.github.idea90.cordial.data.Message): String? {
+    val t = m.content.trim()
+    if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+    if (!t.startsWith("https://") && !t.startsWith("http://")) return null
+    val e = m.embeds.firstOrNull() ?: return null
+    if (m.embeds.size > 1 || m.attachments.isNotEmpty()) return null
+    val gif = t.substringBefore('?').endsWith(".gif", ignoreCase = true)
+    return when (e.type) {
+        "gifv" -> "GIF"
+        "image" -> if (gif) "GIF" else "Image"
+        "video" -> if (e.title == null && e.description == null && e.youtubeId == null) "Video" else null
+        else -> null
+    }
+}
+
 fun previewText(m: io.github.idea90.cordial.data.Message, c: io.github.idea90.cordial.data.DiscordClient? = null): String {
+    mediaOnlyLabel(m)?.let { return it }
     val text = plainMentions(m.content, m, c).trim()
     if (text.isNotEmpty()) return text
     m.poll?.let { return "Poll: " + it.question }
