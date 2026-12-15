@@ -171,8 +171,8 @@ private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -
         NavigationBarItem(
             selected = false,
             onClick = { nav.push("mentions") },
-            icon = { Icon(Icons2.At, contentDescription = null) },
-            label = { Text("Mentions") },
+            icon = { Icon(Icons2.Bell, contentDescription = null) },
+            label = { Text("Notifications") },
             colors = colors,
         )
         NavigationBarItem(

@@ -156,11 +156,11 @@ fun MentionsScreen(c: DiscordClient) {
     }
     LaunchedEffect(Unit) { load() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Mentions", "Messages that mention you", onBack = { nav.back() })
+        BackBar("Notifications", "Messages that mention you", onBack = { nav.back() })
         when {
             items.isEmpty() && loading -> CenterNote("", loading = true)
             items.isEmpty() && error != null -> CenterNote(error!!)
-            items.isEmpty() -> CenterNote("No mentions yet. When someone @mentions you, it shows up here.")
+            items.isEmpty() -> CenterNote("Nothing yet. When someone @mentions you, it shows up here.")
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(items, key = { it.id }) { m -> ResultItem(c, m) }
                 item { EndLoader(loading, more) { load() } }
