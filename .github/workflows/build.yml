@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,10 +36,28 @@ jobs:
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk Cordial.apk
 
+      - name: Check the APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/apksigner" verify --verbose --print-certs Cordial.apk
+          "$BT/aapt2" dump badging Cordial.apk | head -40
+          "$BT/zipalign" -c -P 16 -v 4 Cordial.apk | tail -3
+
       - uses: actions/upload-artifact@v4
         with:
           name: Cordial-apk
           path: Cordial.apk
+
+      - name: Install on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: adb install -r Cordial.apk && adb shell pm dump io.github.idea90.cordial | grep -m3 -E "versionCode|versionName"
 
       - name: Publish to the "latest" release
         if: github.ref == 'refs/heads/main'
