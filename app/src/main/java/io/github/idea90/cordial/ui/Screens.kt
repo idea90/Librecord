@@ -386,6 +386,7 @@ private fun ThreadRowItem(c: DiscordClient, t: Channel, tags: Map<String, String
                         Text(
                             name,
                             style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
@@ -661,8 +662,11 @@ fun SettingsScreen(c: DiscordClient) {
             }
             item { SwitchRow("Sound", "Play a sound for new messages.", p.notifySound, enabled = p.notifications) { p.setNotifySound(it) } }
             item {
+                // Read again each time you come back from Android's settings, so the line stays true.
+                var resumes by remember { mutableIntStateOf(0) }
+                androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes++ }
                 val pm = context.getSystemService(PowerManager::class.java)
-                val free = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                val free = remember(resumes) { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }
                 SettingRow(
                     "Battery",
                     if (free) "Cordial can run in the background. Good." else "Android may stop Cordial in the background. Tap to allow it.",
