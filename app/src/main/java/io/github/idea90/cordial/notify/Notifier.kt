@@ -34,25 +34,7 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
     private class Line(val text: String, val time: Long, val user: User?)
 
     init {
-        val sys = context.getSystemService(NotificationManager::class.java)
-        sys.createNotificationChannel(
-            NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Direct messages, mentions and channels you follow"
-            }
-        )
-        sys.createNotificationChannel(
-            NotificationChannel(CH_QUIET, "Messages (silent)", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Used when sound is turned off in Cordial's settings"
-                setSound(null, null)
-                enableVibration(false)
-            }
-        )
-        sys.createNotificationChannel(
-            NotificationChannel(CH_SERVICE, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Keeps Cordial connected so messages arrive"
-                setShowBadge(false)
-            }
-        )
+        ensureChannels(context)
     }
 
     fun show(m: Message, ch: Channel) {
@@ -174,6 +156,29 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
     fun dismissed(channelId: String) { lines.remove(channelId) }
 
     companion object {
+        /** Creates the notification channels. Safe to call many times. */
+        fun ensureChannels(context: Context) {
+            val sys = context.getSystemService(NotificationManager::class.java) ?: return
+            sys.createNotificationChannel(
+                NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Direct messages, mentions and channels you follow"
+                }
+            )
+            sys.createNotificationChannel(
+                NotificationChannel(CH_QUIET, "Messages (silent)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Used when sound is turned off in Cordial's settings"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+            sys.createNotificationChannel(
+                NotificationChannel(CH_SERVICE, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
+                    description = "Keeps Cordial connected so messages arrive"
+                    setShowBadge(false)
+                }
+            )
+        }
+
         const val CH_MESSAGES = "messages"
         const val CH_QUIET = "messages_quiet"
         const val CH_SERVICE = "service"

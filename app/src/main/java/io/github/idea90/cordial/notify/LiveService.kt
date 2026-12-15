@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import io.github.idea90.cordial.CordialApp
+import io.github.idea90.cordial.CrashLog
 import io.github.idea90.cordial.R
 import io.github.idea90.cordial.ui.MainActivity
 
@@ -23,8 +24,9 @@ class LiveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The channel has to exist before startForeground, or Android kills the app.
+        Notifier.ensureChannels(this)
         val app = application as CordialApp
-        app.client // make sure the connection is up
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
@@ -41,10 +43,12 @@ class LiveService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         try {
             ServiceCompat.startForeground(this, 2, n, type)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            CrashLog.note(this, "LiveService.startForeground", e)
             stopSelf()
             return START_NOT_STICKY
         }
+        app.client // make sure the connection is up
         return START_STICKY
     }
 

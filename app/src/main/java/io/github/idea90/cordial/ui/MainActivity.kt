@@ -12,6 +12,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.content.ContextCompat
 import io.github.idea90.cordial.CordialApp
+import io.github.idea90.cordial.CrashLog
 import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.notify.LiveService
 import io.github.idea90.cordial.notify.Notifier
@@ -42,6 +64,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingChannel = intent?.getStringExtra(Notifier.EXTRA_CHANNEL)
         setContent {
+            var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
+            val report = crash
+            if (report != null) {
+                CordialTheme {
+                    CrashScreen(report, onContinue = { CrashLog.clear(this@MainActivity); crash = null })
+                }
+            } else {
             val c = client
             CordialTheme(c.prefs) {
                 val context = LocalContext.current
@@ -61,6 +90,7 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> Home(c, pendingChannel, onOpened = { pendingChannel = null })
                 }
+            }
             }
         }
     }
@@ -124,5 +154,40 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
+    }
+}
+
+/** Shows the last crash so it can be copied and sent. */
+@Composable
+private fun CrashScreen(text: String, onContinue: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    Scaffold { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Cordial crashed last time", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Copy the report below and send it, so the crash can be fixed.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                Modifier.weight(1f).fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Text(
+                    text,
+                    Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Copy report") }
+                OutlinedButton(onClick = onContinue) { Text("Continue") }
+            }
+        }
     }
 }

@@ -12,6 +12,12 @@ import io.github.idea90.cordial.notify.Notifier
 
 class CordialApp : Application(), ImageLoaderFactory {
 
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+        runCatching { Notifier.ensureChannels(this) }
+    }
+
     /** A normal browser user agent, the same one the sign-in page uses. */
     val userAgent: String by lazy {
         runCatching { WebSettings.getDefaultUserAgent(this) }.getOrDefault("Mozilla/5.0 (Linux; Android)")
