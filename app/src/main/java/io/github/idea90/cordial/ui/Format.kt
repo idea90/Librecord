@@ -93,5 +93,18 @@ fun previewText(m: io.github.idea90.cordial.data.Message): String {
         else -> "File: ${a.filename}"
     }
     if (m.embeds.isNotEmpty()) return m.embeds.first().title ?: m.embeds.first().description ?: "Link"
+    componentText(m.components)?.let { t ->
+        return t.replace(Regex("<a?:(\\w+):\\d+>"), ":$1:").lines().firstOrNull { it.isNotBlank() }?.trim() ?: "Message"
+    }
     return "Message"
+}
+
+/** The first text in a message's components, for previews and notifications. */
+fun componentText(list: List<io.github.idea90.cordial.data.Component>): String? {
+    for (c in list) {
+        if (c.type == 10 && !c.content.isNullOrBlank()) return c.content
+        componentText(c.children)?.let { return it }
+        c.accessory?.let { a -> componentText(listOf(a))?.let { return it } }
+    }
+    return null
 }

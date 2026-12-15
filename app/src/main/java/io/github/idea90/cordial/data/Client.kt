@@ -207,6 +207,9 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     // ---- Lookups for the screens ----
 
+    /** A message already loaded in [channelId], without creating a list for it. */
+    fun cachedMessage(channelId: String, id: String): Message? = messageLists[channelId]?.firstOrNull { it.id == id }
+
     fun messagesOf(channelId: String): SnapshotStateList<Message> =
         messageLists.getOrPut(channelId) { mutableStateListOf() }
 
@@ -999,6 +1002,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val cid = d.optString("channel_id")
                 val full = if (d.has("author")) Parse.message(d) else null
                 val embeds = if (d.has("embeds")) d.optJSONArray("embeds").mapObjects { Parse.embed(it) } else null
+                val comps = if (d.has("components")) d.optJSONArray("components").mapObjects { Parse.component(it) } else null
                 scope.launch {
                     val list = messageLists[cid] ?: return@launch
                     val i = list.indexOfFirst { it.id == id }
@@ -1008,7 +1012,10 @@ class DiscordClient(context: Context, val userAgent: String) {
                         referenced = full.referenced ?: old.referenced,
                         reactions = if (d.has("reactions")) full.reactions else old.reactions,
                         member = full.member ?: old.member,
-                    ) ?: old.copy(embeds = embeds ?: old.embeds)
+                        referenceDeleted = full.referenceDeleted || (full.referenced == null && old.referenceDeleted),
+                        components = comps ?: old.components,
+                    ) ?: old.copy(embeds = embeds ?: old.embeds, components = comps ?: old.components)
+
                 }
             }
             "MESSAGE_DELETE" -> {

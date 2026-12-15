@@ -206,6 +206,13 @@ object Parse {
             mentions = o.optJSONArray("mentions").mapObjects { user(it) },
             referenced = ref?.let { message(it) },
             referencedId = o.optJSONObject("message_reference")?.str("message_id"),
+            referenceDeleted = o.has("referenced_message") && o.isNull("referenced_message"),
+            interactionUser = (o.optJSONObject("interaction_metadata") ?: o.optJSONObject("interaction"))
+                ?.optJSONObject("user")?.let { u -> u.str("global_name") ?: u.str("username") },
+            interactionName = o.optJSONObject("interaction")?.str("name")
+                ?: o.optJSONObject("interaction_metadata")?.str("name"),
+
+            components = o.optJSONArray("components").mapObjects { component(it) },
             type = o.optInt("type"),
             nonce = o.str("nonce"),
             stickers = o.optJSONArray("sticker_items").mapObjects { st ->
@@ -218,6 +225,39 @@ object Parse {
             thread = o.optJSONObject("thread")?.let { channel(it, o.str("guild_id")) },
             pinned = o.optBoolean("pinned"),
             member = member(o.optJSONObject("member")),
+        )
+    }
+
+    fun component(o: JSONObject): Component {
+        val emoji = o.optJSONObject("emoji")
+        val mediaUrl = { m: JSONObject? -> m?.let { it.str("proxy_url") ?: it.str("url") } }
+        val media = when (o.optInt("type")) {
+            11 -> listOfNotNull(mediaUrl(o.optJSONObject("media")))
+            12 -> o.optJSONArray("items").mapObjects { mediaUrl(it.optJSONObject("media")) }
+            13 -> listOfNotNull(mediaUrl(o.optJSONObject("file")))
+            else -> emptyList()
+        }
+        return Component(
+            type = o.optInt("type"),
+            content = o.str("content"),
+            label = o.str("label"),
+            emoji = emoji?.str("name"),
+            emojiId = emoji?.str("id"),
+            style = o.optInt("style"),
+            url = o.str("url"),
+            disabled = o.optBoolean("disabled"),
+            placeholder = o.str("placeholder") ?: o.optJSONArray("options")?.let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optBoolean("default") }?.str("label")
+            },
+            accentColor = if (o.has("accent_color") && !o.isNull("accent_color")) o.optInt("accent_color") else null,
+            spoiler = o.optBoolean("spoiler"),
+            divider = o.optBoolean("divider", true),
+            spacing = o.optInt("spacing", 1),
+            description = o.str("description"),
+            media = media,
+            children = o.optJSONArray("components").mapObjects { component(it) },
+            accessory = o.optJSONObject("accessory")?.let { component(it) },
+            filename = o.optJSONObject("file")?.str("url")?.substringAfterLast('/')?.substringBefore('?'),
         )
     }
 

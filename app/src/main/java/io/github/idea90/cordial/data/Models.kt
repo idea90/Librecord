@@ -215,6 +215,14 @@ data class Message(
     val mentions: List<User> = emptyList(),
     val referenced: Message? = null,
     val referencedId: String? = null,
+    /** True only when Discord said the replied-to message is gone (it sends null rather than leaving it out). */
+    val referenceDeleted: Boolean = false,
+    /** For a bot's reply to a slash command: who ran it and the command's name. */
+    val interactionUser: String? = null,
+    val interactionName: String? = null,
+
+    /** Message components: Components V2 layouts, buttons and menus. */
+    val components: List<Component> = emptyList(),
     val type: Int = 0,
     val nonce: String? = null,
     val stickers: List<StickerItem> = emptyList(),
@@ -244,3 +252,26 @@ fun idCompare(a: String?, b: String?): Int {
 fun idToMillis(id: String): Long = ((id.toLongOrNull() ?: 0L) ushr 22) + 1420070400000L
 
 fun newNonce(): String = ((System.currentTimeMillis() - 1420070400000L) shl 22).toString()
+
+
+/** A message component. Unknown types keep their children so nothing nested is lost. */
+data class Component(
+    val type: Int,
+    val content: String? = null,
+    val label: String? = null,
+    val emoji: String? = null,
+    val emojiId: String? = null,
+    val style: Int = 0,
+    val url: String? = null,
+    val disabled: Boolean = false,
+    val placeholder: String? = null,
+    val accentColor: Int? = null,
+    val spoiler: Boolean = false,
+    val divider: Boolean = true,
+    val spacing: Int = 1,
+    val description: String? = null,
+    val media: List<String> = emptyList(),
+    val children: List<Component> = emptyList(),
+    val accessory: Component? = null,
+    val filename: String? = null,
+)

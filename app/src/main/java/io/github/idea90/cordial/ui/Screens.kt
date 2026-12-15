@@ -543,7 +543,8 @@ fun FriendsScreen(c: DiscordClient) {
         }
         val list: List<Relationship> = when (tab) {
             0 -> friends.filter { (c.presence[it.id] ?: "offline") != "offline" }
-            1 -> friends
+            // Online friends first, like the member list, so the ones you can reach now are on top.
+            1 -> friends.sortedBy { if ((c.presence[it.id] ?: "offline") == "offline") 1 else 0 }
             2 -> pending
             else -> blocked
         }
@@ -575,7 +576,10 @@ private fun FriendRow(c: DiscordClient, r: Relationship) {
     ) {
         AvatarWithStatus(r.user, status, 40.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(r.nickname ?: r.user.displayName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                r.nickname ?: r.user.displayName, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Text(
                 when (r.type) {
                     3 -> "Wants to be your friend"
@@ -588,10 +592,13 @@ private fun FriendRow(c: DiscordClient, r: Relationship) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        val tonal = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        val tonal = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
         when (r.type) {
             1 -> IconButton(onClick = { c.openDm(r.id) { id -> nav.openChannel(id) } }, colors = tonal) {
-                Icon(Icons2.Thread, contentDescription = "Message")
+                Icon(Icons2.Chat, contentDescription = "Message")
             }
             3 -> {
                 IconButton(onClick = { c.relationship(r.id, "accept") }, colors = tonal) { Icon(Icons.Filled.Check, contentDescription = "Accept") }

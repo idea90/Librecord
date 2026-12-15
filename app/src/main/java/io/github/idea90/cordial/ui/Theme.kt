@@ -229,7 +229,9 @@ fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
             colorScheme = scheme,
             typography = Typography().withFont(fontFamily(prefs?.font ?: "default")),
             shapes = shapes(r),
-            content = content,
-        )
+        ) {
+            // Screens that paint their own background (not a Surface) would otherwise get black text.
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface, content = content)
+        }
     }
 }

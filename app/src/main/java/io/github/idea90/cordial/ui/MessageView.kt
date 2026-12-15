@@ -87,6 +87,8 @@ import io.github.idea90.cordial.data.Embed
 import io.github.idea90.cordial.data.Markdown
 import io.github.idea90.cordial.data.Message
 import io.github.idea90.cordial.data.Reaction
+import io.github.idea90.cordial.data.Component
+import androidx.compose.material.icons.filled.ArrowDropDown
 
 private val normalTypes = setOf(0, 19, 20, 21, 23)
 
@@ -95,7 +97,7 @@ fun Message.isNormal() = type in normalTypes
 /** Whether [m] continues the run of messages started by [prev], so it skips the name and avatar. */
 fun groupsWith(prev: Message?, m: Message): Boolean =
     prev != null && prev.author.id == m.author.id && prev.isNormal() && m.isNormal() &&
-        m.referencedId == null && m.referenced == null &&
+        m.referencedId == null && m.referenced == null && m.interactionName == null &&
         Format.sameDay(prev.timestamp, m.timestamp) && Format.minutesApart(prev.timestamp, m.timestamp) < 7
 
 /** Whether [m] mentions the signed-in user, directly, by role or with @everyone. */
@@ -179,13 +181,24 @@ fun MessageItem(
                 .padding(start = 12.dp, end = 12.dp, top = if (grouped || compact) (if (bubbles) 2.dp else 1.dp) else (12 * look.spacing).dp, bottom = 1.dp)
         ) {
             if (m.referencedId != null || m.referenced != null) {
-                ReplyPreview(c, guildId, m.referenced) {
+                val shown = m.referenced ?: m.referencedId?.let { c.cachedMessage(m.channelId, it) }
+                ReplyPreview(c, guildId, shown, m.referenceDeleted) {
                     val ref = m.referencedId ?: m.referenced?.id
                     if (ref != null) nav.openMessage(m.channelId, ref)
                 }
             }
+            if (m.interactionName != null && m.referencedId == null && !grouped) {
+                Text(
+                    (m.interactionUser?.let { "$it used " } ?: "Used ") + "/" + m.interactionName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 48.dp, bottom = 2.dp),
+                )
+            }
             if (!m.isNormal()) {
                 SystemLine(m)
+
                 m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                 return@Column
             }
@@ -262,6 +275,7 @@ fun MessageItem(
                     for (a in m.attachments) AttachmentView(c, a, m.flags and 8192 != 0, onOpenImage)
                     for (st in m.stickers) StickerView(st)
                     if (c.prefs.showEmbeds) for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
+                    if (m.components.isNotEmpty()) ComponentsView(c, m, m.components, onOpenImage)
                     if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
                     m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                     if (m.failed) {
@@ -328,7 +342,7 @@ private fun BotBadge() {
 }
 
 @Composable
-private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, onClick: () -> Unit) {
+private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, deleted: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.padding(start = 20.dp, bottom = 4.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
@@ -344,7 +358,8 @@ private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, onCl
         )
         if (ref == null) {
             Text(
-                "Original message was deleted",
+                if (deleted) "Original message was deleted" else "Replying to a message",
+
                 style = MaterialTheme.typography.bodySmall,
                 fontStyle = FontStyle.Italic,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -624,7 +639,8 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
         )
         return
     }
-    if (e.title == null && e.description == null && e.imageUrl == null && e.thumbnailUrl == null && e.fields.isEmpty()) return
+    if (e.title == null && e.description == null && e.imageUrl == null && e.thumbnailUrl == null &&
+        e.fields.isEmpty() && e.authorName == null && e.footer == null) return
     val bar = e.color?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.outline
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -680,9 +696,164 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
     }
 }
 
+// ---- Message components (Components V2 layouts, buttons, menus) ----
+
+@Composable
+private fun ComponentsView(c: DiscordClient, m: Message, list: List<Component>, onOpenImage: (String) -> Unit) {
+    Column(Modifier.padding(top = 4.dp).widthIn(max = 420.dp)) {
+        for (x in list) ComponentView(c, m, x, onOpenImage)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComponentView(c: DiscordClient, m: Message, x: Component, onOpenImage: (String) -> Unit) {
+    when (x.type) {
+        1 -> FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 6.dp),
+        ) { for (b in x.children) ComponentView(c, m, b, onOpenImage) }
+        2 -> ComponentButton(c, x)
+        3, 5, 6, 7, 8 -> ComponentSelect(c, x)
+        9 -> Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) { for (t in x.children) ComponentView(c, m, t, onOpenImage) }
+            x.accessory?.let { a -> Box(Modifier.padding(start = 10.dp)) { ComponentView(c, m, a, onOpenImage) } }
+        }
+        10 -> x.content?.takeIf { it.isNotBlank() }?.let { text ->
+            val blocks = remember(text) { Markdown.parse(text) }
+            val revealed = remember(m.id) { mutableStateOf(false) }
+            Column(Modifier.padding(vertical = 2.dp)) { MarkdownBlocks(c, m, blocks, revealed) }
+        }
+        11 -> x.media.firstOrNull()?.let { url ->
+            AsyncImage(
+                model = url, contentDescription = x.description, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(80.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpenImage(url) },
+            )
+        }
+        12 -> MediaGallery(x.media, onOpenImage)
+        13 -> Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.padding(top = 6.dp),
+        ) {
+            Text(
+                "File: " + (x.filename ?: "attachment"), style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        14 -> {
+            val gap = if (x.spacing >= 2) 12.dp else 6.dp
+            if (x.divider) HorizontalDivider(Modifier.padding(vertical = gap), color = MaterialTheme.colorScheme.outlineVariant)
+            else Spacer(Modifier.height(gap * 2))
+        }
+        17 -> {
+            val accent = x.accentColor?.let { Color(0xFF000000 or it.toLong()) }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier
+                        .then(if (accent != null) Modifier.drawBehind {
+                            drawRect(accent, size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height))
+                        } else Modifier)
+                        .padding(start = if (accent != null) 16.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                ) { for (t in x.children) ComponentView(c, m, t, onOpenImage) }
+            }
+        }
+        else -> for (t in x.children) ComponentView(c, m, t, onOpenImage)
+    }
+}
+
+@Composable
+private fun MediaGallery(urls: List<String>, onOpenImage: (String) -> Unit) {
+    if (urls.isEmpty()) return
+    Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))) {
+        if (urls.size == 1) {
+            AsyncImage(
+                model = urls[0], contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).clickable { onOpenImage(urls[0]) },
+            )
+            return@Column
+        }
+        for (row in urls.chunked(2)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (u in row) AsyncImage(
+                    model = u, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.weight(1f).aspectRatio(1f).clickable { onOpenImage(u) },
+                )
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComponentEmoji(x: Component) {
+    val id = x.emojiId
+    if (id != null) {
+        AsyncImage(model = Cdn.emoji(id, false, 48), contentDescription = x.emoji, modifier = Modifier.size(18.dp))
+    } else if (!x.emoji.isNullOrEmpty()) {
+        Text(x.emoji)
+    }
+}
+
+@Composable
+private fun ComponentButton(c: DiscordClient, x: Component) {
+    val uri = LocalUriHandler.current
+    val scheme = MaterialTheme.colorScheme
+    val (bg, fg) = when (x.style) {
+        1 -> scheme.primary to scheme.onPrimary
+        3 -> Color(0xFF248046) to Color.White
+        4 -> Color(0xFFDA373C) to Color.White
+        else -> scheme.surfaceContainerHighest to scheme.onSurface
+    }
+    val link = x.style == 5 && x.url != null
+    Surface(
+        onClick = {
+            // Pressing a bot's button sends an interaction to the bot, so only link buttons act here.
+            if (link) uri.openUri(x.url!!) else c.notice = "Bot buttons can't be pressed in Cordial yet."
+        },
+        enabled = !x.disabled,
+        color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.alpha(if (x.disabled) 0.5f else 1f),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ComponentEmoji(x)
+            x.label?.let { Text(it, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (link) Text("↗", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun ComponentSelect(c: DiscordClient, x: Component) {
+    Surface(
+        onClick = { c.notice = "Bot menus can't be used in Cordial yet." },
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().alpha(if (x.disabled) 0.5f else 1f),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                x.placeholder ?: "Choose an option", modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Reactions(reactions: List<Reaction>, onReact: (Reaction) -> Unit) {
+
     FlowRow(
         Modifier.padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
