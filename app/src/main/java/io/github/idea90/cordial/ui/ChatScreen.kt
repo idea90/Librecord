@@ -107,7 +107,6 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_UPLOAD = 10L * 1024 * 1024
 
-private val quickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🎉")
 
 /** NSFW channels you said yes to in this run of the app. */
 private val nsfwOk = HashSet<String>()
@@ -501,7 +500,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    for (e in quickReactions) {
+                    for (e in LocalLook.current.quickReactions) {
                         Box(
                             Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                                 .clickable {

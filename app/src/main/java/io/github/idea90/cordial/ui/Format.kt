@@ -8,7 +8,14 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 object Format {
-    private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    private val localTime = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    private val time12 = DateTimeFormatter.ofPattern("h:mm a")
+    private val time24 = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** "system", "12" or "24", set from the settings. */
+    @Volatile var clockMode: String = "system"
+    private val time: DateTimeFormatter
+        get() = when (clockMode) { "12" -> time12; "24" -> time24; else -> localTime }
     private val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
     fun parse(ts: String): ZonedDateTime? =

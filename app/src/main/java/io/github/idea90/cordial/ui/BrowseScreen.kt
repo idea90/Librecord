@@ -309,7 +309,8 @@ private fun RailItem(
     onClick: () -> Unit,
     content: @Composable (androidx.compose.ui.graphics.Shape) -> Unit,
 ) {
-    val corner by animateDpAsState(if (selected) 16.dp else 24.dp, label = "corner")
+    val corners = LocalLook.current.serverCorners
+    val corner by animateDpAsState(if (selected) corners.second else corners.first, label = "corner")
     val pill by animateDpAsState(if (selected) 36.dp else if (unread && !muted) 8.dp else 0.dp, label = "pill")
     Box(Modifier.width(72.dp).height(48.dp)) {
         Box(
@@ -417,7 +418,7 @@ private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClic
         if (ch.type == ChannelType.DM && single != null) {
             AvatarWithStatus(single, c.presence[single.id] ?: "offline", 40.dp)
         } else {
-            IconOrInitials(Cdn.groupIcon(ch), ch.title, 40.dp, CircleShape)
+            IconOrInitials(Cdn.groupIcon(ch), ch.title, 40.dp, LocalLook.current.avatarShape)
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(

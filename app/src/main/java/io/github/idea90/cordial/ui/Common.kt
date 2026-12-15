@@ -29,7 +29,7 @@ fun Avatar(user: User, size: Dp = 40.dp, modifier: Modifier = Modifier) {
         model = Cdn.avatar(user, if (size > 48.dp) 128 else 64),
         contentDescription = user.displayName,
         contentScale = ContentScale.Crop,
-        modifier = modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = modifier.size(size).clip(LocalLook.current.avatarShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
     )
 }
 

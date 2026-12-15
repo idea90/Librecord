@@ -260,7 +260,7 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
                 headlineContent = { Text(acc.name) },
                 supportingContent = { Text(if (current) "In use" else "Tap to switch") },
                 leadingContent = {
-                    IconOrInitials(acc.avatar, acc.name, 36.dp, CircleShape)
+                    IconOrInitials(acc.avatar, acc.name, 36.dp, LocalLook.current.avatarShape)
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable(enabled = !current) { c.switchAccount(acc); onClose() },

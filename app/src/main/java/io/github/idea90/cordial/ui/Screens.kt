@@ -512,7 +512,7 @@ fun ThreadsScreen(c: DiscordClient, channelId: String) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
@@ -664,27 +664,8 @@ fun SettingsScreen(c: DiscordClient) {
             }
             item { SectionLabel("Look") }
             item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text("Colors", fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        FilterChip(selected = p.theme == "blue", onClick = { p.setTheme("blue") }, label = { Text("Cordial blue") })
-                        FilterChip(
-                            selected = p.theme == "you",
-                            enabled = android.os.Build.VERSION.SDK_INT >= 31,
-                            onClick = { p.setTheme("you") },
-                            label = { Text("Material You") },
-                        )
-                    }
-                }
+                SettingRow("Appearance", "Theme, accent color, font, message layout, shapes and more.") { nav.push("appearance") }
             }
-            item { SwitchRow("AMOLED black", "Pure black backgrounds.", p.amoled) { p.setAmoled(it) } }
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text("Text size: ${(p.textScale * 100).toInt()}%", fontWeight = FontWeight.Medium)
-                    Slider(value = p.textScale, onValueChange = { p.setTextScale((it * 20).toInt() / 20f) }, valueRange = 0.8f..1.4f, steps = 11)
-                }
-            }
-            item { SwitchRow("Compact messages", "Smaller rows with no avatars.", p.compact) { p.setCompact(it) } }
             item { SectionLabel("Chat") }
             item { SwitchRow("Show link previews", "Embeds, YouTube videos and link cards.", p.showEmbeds) { p.setShowEmbeds(it) } }
             item { SwitchRow("Play GIFs", "GIFs from Tenor and similar play on their own.", p.autoplayGifs) { p.setAutoplayGifs(it) } }
@@ -713,7 +694,7 @@ private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 
 @Composable
-private fun SwitchRow(title: String, sub: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, sub: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = sub?.let { { Text(it) } },
@@ -724,7 +705,7 @@ private fun SwitchRow(title: String, sub: String?, checked: Boolean, enabled: Bo
 }
 
 @Composable
-private fun SettingRow(title: String, sub: String?, onClick: () -> Unit) {
+internal fun SettingRow(title: String, sub: String?, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = sub?.let { { Text(it) } },

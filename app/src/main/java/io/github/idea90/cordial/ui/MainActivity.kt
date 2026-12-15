@@ -150,6 +150,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("threads/") -> ThreadsScreen(c, arg)
             route == "friends" -> FriendsScreen(c)
             route == "settings" -> SettingsScreen(c)
+            route == "appearance" -> AppearanceScreen(c)
             else -> BrowseScreen(c)
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }

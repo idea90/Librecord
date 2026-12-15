@@ -232,7 +232,7 @@ fun YouTubePlayer(videoId: String, thumbnail: String?, title: String?, onOpen: (
         Text(
             "Open in YouTube",
             style = MaterialTheme.typography.labelMedium,
-            color = Color(0xFF7FB0FF),
+            color = LocalLook.current.link,
             modifier = Modifier.padding(top = 4.dp).clickable(onClick = onOpen),
         )
     }

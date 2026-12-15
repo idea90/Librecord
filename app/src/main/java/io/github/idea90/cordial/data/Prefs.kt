@@ -3,6 +3,7 @@ package io.github.idea90.cordial.data
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
@@ -26,7 +27,44 @@ class Prefs(context: Context) {
         private set
     var textScale by mutableFloatStateOf(sp.getFloat("text_scale", 1f))
         private set
-    var compact by mutableStateOf(sp.getBoolean("compact", false))
+    /** cozy, compact or bubbles. */
+    var messageStyle by mutableStateOf(sp.getString("message_style", null) ?: if (sp.getBoolean("compact", false)) "compact" else "cozy")
+        private set
+    val compact: Boolean get() = messageStyle == "compact"
+    /** dark, light or system. */
+    var themeMode by mutableStateOf(sp.getString("theme_mode", "dark") ?: "dark")
+        private set
+    /** The accent color as 0xRRGGBB, used when theme is "blue". */
+    var accent by mutableIntStateOf(sp.getInt("accent", 0x3B82F6))
+        private set
+    /** How strongly the accent tints backgrounds, 0 to 1. */
+    var tint by mutableFloatStateOf(sp.getFloat("tint", 0.35f))
+        private set
+    /** Roundness of cards, buttons and bubbles, 0 (square) to 2 (very round). */
+    var roundness by mutableFloatStateOf(sp.getFloat("roundness", 1f))
+        private set
+    /** default, serif, mono or condensed. */
+    var font by mutableStateOf(sp.getString("font", "default") ?: "default")
+        private set
+    /** circle, rounded or square. */
+    var avatarShape by mutableStateOf(sp.getString("avatar_shape", "circle") ?: "circle")
+        private set
+    var avatarSize by mutableIntStateOf(sp.getInt("avatar_size", 40))
+        private set
+    /** morph, circle, rounded or square. */
+    var serverShape by mutableStateOf(sp.getString("server_shape", "morph") ?: "morph")
+        private set
+    /** Space between messages from different people, 0.5 to 2. */
+    var spacing by mutableFloatStateOf(sp.getFloat("spacing", 1f))
+        private set
+    var roleColors by mutableStateOf(sp.getBoolean("role_colors", true))
+        private set
+    /** system, 12 or 24. */
+    var clock by mutableStateOf(sp.getString("clock", "system") ?: "system")
+        private set
+    var swipeGestures by mutableStateOf(sp.getBoolean("swipe_gestures", true))
+        private set
+    var quickReactions by mutableStateOf(readList("quick_reactions").ifEmpty { listOf("👍", "❤️", "😂", "😮", "😢", "🎉") })
         private set
     var sendTyping by mutableStateOf(sp.getBoolean("send_typing", true))
         private set
@@ -54,7 +92,37 @@ class Prefs(context: Context) {
     @JvmName("changeTheme") fun setTheme(v: String) { theme = v; sp.edit().putString("theme", v).apply() }
     @JvmName("changeAmoled") fun setAmoled(v: Boolean) { amoled = v; sp.edit().putBoolean("amoled", v).apply() }
     @JvmName("changeTextScale") fun setTextScale(v: Float) { textScale = v; sp.edit().putFloat("text_scale", v).apply() }
-    @JvmName("changeCompact") fun setCompact(v: Boolean) { compact = v; sp.edit().putBoolean("compact", v).apply() }
+    @JvmName("changeCompact") fun setCompact(v: Boolean) = setMessageStyle(if (v) "compact" else "cozy")
+    @JvmName("changeMessageStyle") fun setMessageStyle(v: String) { messageStyle = v; sp.edit().putString("message_style", v).apply() }
+    @JvmName("changeThemeMode") fun setThemeMode(v: String) { themeMode = v; sp.edit().putString("theme_mode", v).apply() }
+    @JvmName("changeAccent") fun setAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
+    @JvmName("changeTint") fun setTint(v: Float) { tint = v; sp.edit().putFloat("tint", v).apply() }
+    @JvmName("changeRoundness") fun setRoundness(v: Float) { roundness = v; sp.edit().putFloat("roundness", v).apply() }
+    @JvmName("changeFont") fun setFont(v: String) { font = v; sp.edit().putString("font", v).apply() }
+    @JvmName("changeAvatarShape") fun setAvatarShape(v: String) { avatarShape = v; sp.edit().putString("avatar_shape", v).apply() }
+    @JvmName("changeAvatarSize") fun setAvatarSize(v: Int) { avatarSize = v; sp.edit().putInt("avatar_size", v).apply() }
+    @JvmName("changeServerShape") fun setServerShape(v: String) { serverShape = v; sp.edit().putString("server_shape", v).apply() }
+    @JvmName("changeSpacing") fun setSpacing(v: Float) { spacing = v; sp.edit().putFloat("spacing", v).apply() }
+    @JvmName("changeRoleColors") fun setRoleColors(v: Boolean) { roleColors = v; sp.edit().putBoolean("role_colors", v).apply() }
+    @JvmName("changeClock") fun setClock(v: String) { clock = v; sp.edit().putString("clock", v).apply() }
+    @JvmName("changeSwipeGestures") fun setSwipeGestures(v: Boolean) { swipeGestures = v; sp.edit().putBoolean("swipe_gestures", v).apply() }
+    @JvmName("changeQuickReactions") fun setQuickReactions(v: List<String>) {
+        quickReactions = v
+        sp.edit().putString("quick_reactions", JSONArray(v).toString()).apply()
+    }
+
+    /** Puts every look setting back to how Cordial ships. */
+    fun resetLook() {
+        sp.edit().apply {
+            for (k in listOf(
+                "theme", "theme_mode", "accent", "tint", "roundness", "font", "avatar_shape", "avatar_size",
+                "server_shape", "spacing", "role_colors", "clock", "message_style", "compact", "amoled", "text_scale",
+            )) remove(k)
+        }.apply()
+        theme = "blue"; themeMode = "dark"; accent = 0x3B82F6; tint = 0.35f; roundness = 1f; font = "default"
+        avatarShape = "circle"; avatarSize = 40; serverShape = "morph"; spacing = 1f; roleColors = true
+        clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f
+    }
     @JvmName("changeSendTyping") fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
     @JvmName("changeShowEmbeds") fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }
     @JvmName("changeAutoplayGifs") fun setAutoplayGifs(v: Boolean) { autoplayGifs = v; sp.edit().putBoolean("autoplay_gifs", v).apply() }

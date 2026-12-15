@@ -127,7 +127,11 @@ fun MessageItem(
     val threshold = with(density) { 72.dp.toPx() }
     val offset = remember(m.id) { Animatable(0f) }
     val guildId = m.guildId ?: c.channel(m.channelId)?.guildId
+    val look = LocalLook.current
     val compact = c.prefs.compact
+    val bubbles = look.bubbles && !compact
+    val mine = m.author.id == c.me?.id
+    val avatar = look.avatarSize
     val mention = remember(m.id, m.mentions, m.mentionRoles, c.me) { mentionsMe(c, m) }
     val flash by animateColorAsState(
         when {
@@ -137,7 +141,7 @@ fun MessageItem(
         },
         label = "flash",
     )
-    val swipe = if (onSwipeReply == null && onSwipeBack == null) Modifier else Modifier.draggable(
+    val swipe = if (!look.swipe || (onSwipeReply == null && onSwipeBack == null)) Modifier else Modifier.draggable(
         orientation = Orientation.Horizontal,
         state = rememberDraggableState { d ->
             scope.launch {
@@ -172,7 +176,7 @@ fun MessageItem(
                 .background(flash)
                 .then(if (mention) Modifier.drawBehind { drawRect(Color(0xFFF0B232), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else Modifier)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress)
-                .padding(start = 12.dp, end = 12.dp, top = if (grouped || compact) 1.dp else 12.dp, bottom = 1.dp)
+                .padding(start = 12.dp, end = 12.dp, top = if (grouped || compact) (if (bubbles) 2.dp else 1.dp) else (12 * look.spacing).dp, bottom = 1.dp)
         ) {
             if (m.referencedId != null || m.referenced != null) {
                 ReplyPreview(c, guildId, m.referenced) {
@@ -185,15 +189,30 @@ fun MessageItem(
                 m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                 return@Column
             }
-            val nameColor = c.roleColor(guildId, m.author.id).let { if (it != 0) Color(0xFF000000 or it.toLong()) else MaterialTheme.colorScheme.onSurface }
+            val nameColor = c.roleColor(guildId, m.author.id)
+                .let { if (it != 0 && look.roleColors) Color(0xFF000000 or it.toLong()) else MaterialTheme.colorScheme.onSurface }
             val name = c.nameIn(guildId, m.author).let { n -> m.member?.nick ?: n }
             val openProfile = { nav.openProfile(m.author.id, guildId) }
-            Row {
-                if (compact) {
-                    // Compact: time and name on the same line as the text.
-                } else if (grouped) Spacer(Modifier.width(40.dp)) else Avatar(m.author, 40.dp, Modifier.clickable(onClick = openProfile))
+            val bubbleShape = RoundedCornerShape(
+                topStart = if (!mine && grouped) (6 * look.radius).dp else (18 * look.radius).dp,
+                topEnd = if (mine && grouped) (6 * look.radius).dp else (18 * look.radius).dp,
+                bottomStart = (if (mine) 18 else 6).let { (it * look.radius).dp },
+                bottomEnd = (if (mine) 6 else 18).let { (it * look.radius).dp },
+            )
+            val bubbleColor = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+            Row(horizontalArrangement = if (bubbles && mine) Arrangement.End else Arrangement.Start) {
+                if (compact || (bubbles && mine)) {
+                    // Compact: time and name on the same line as the text. Bubbles: no avatar on your own.
+                    if (bubbles) Spacer(Modifier.width(48.dp))
+                } else if (grouped) Spacer(Modifier.width(avatar)) else Avatar(m.author, avatar, Modifier.clickable(onClick = openProfile))
                 Column(
-                    Modifier.weight(1f).padding(start = if (compact) 0.dp else 12.dp).alpha(if (m.pending) 0.55f else 1f)
+                    Modifier.weight(1f, fill = !bubbles)
+                        .padding(start = if (compact || (bubbles && mine)) 0.dp else if (bubbles) 8.dp else 12.dp)
+                        .then(
+                            if (bubbles) Modifier.clip(bubbleShape).background(bubbleColor).padding(horizontal = 12.dp, vertical = 7.dp)
+                            else Modifier
+                        )
+                        .alpha(if (m.pending) 0.55f else 1f)
                 ) {
                     if (compact) {
                         if (!grouped) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +228,7 @@ fun MessageItem(
                             )
                             if (m.author.bot) BotBadge()
                         }
-                    } else if (!grouped) {
+                    } else if (!grouped && !(bubbles && mine)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 name,
@@ -220,7 +239,7 @@ fun MessageItem(
                                 modifier = Modifier.weight(1f, fill = false).clickable(onClick = openProfile),
                             )
                             if (m.author.bot) BotBadge()
-                            Text(
+                            if (!bubbles) Text(
                                 Format.stamp(m.timestamp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -230,7 +249,14 @@ fun MessageItem(
                         }
                     }
                     if (m.content.isNotBlank()) MessageBody(c, m)
-                    if (m.editedTimestamp != null && m.content.isNotBlank()) {
+                    if (bubbles) {
+                        Text(
+                            Format.clock(m.timestamp) + if (m.editedTimestamp != null) " · edited" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(if (mine) Alignment.End else Alignment.Start),
+                        )
+                    } else if (m.editedTimestamp != null && m.content.isNotBlank()) {
                         Text("(edited)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (a in m.attachments) AttachmentView(c, a, m.flags and 8192 != 0, onOpenImage)
@@ -265,7 +291,7 @@ private fun ThreadChip(t: io.github.idea90.cordial.data.Channel, onClick: () -> 
                 Text(t.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (t.messageCount > 0) "${t.messageCount} messages" else "Open thread",
-                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF7FB0FF),
+                    style = MaterialTheme.typography.labelSmall, color = LocalLook.current.link,
                 )
             }
         }
@@ -435,8 +461,8 @@ private fun RichText(
     revealed: MutableState<Boolean>,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val linkColor = Color(0xFF7FB0FF)
-    val mentionStyle = SpanStyle(color = Color(0xFFC9DAFF), background = scheme.primary.copy(alpha = 0.22f), fontWeight = FontWeight.Medium)
+    val linkColor = LocalLook.current.link
+    val mentionStyle = SpanStyle(color = LocalLook.current.mentionText, background = scheme.primary.copy(alpha = 0.22f), fontWeight = FontWeight.Medium)
     val codeBg = scheme.surfaceContainerHighest
     val spoilerBg = scheme.surfaceContainerHighest
     val jumbo = spans.any { it is Markdown.Span.Emoji } &&
@@ -559,7 +585,7 @@ private fun AttachmentView(c: DiscordClient, a: Attachment, voice: Boolean, onOp
                     )
                 }
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                    Text(a.filename, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFF7FB0FF))
+                    Text(a.filename, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalLook.current.link)
                     Text(Format.size(a.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val context = LocalContext.current
@@ -619,7 +645,7 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
                     Text(
                         t,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (url != null) Color(0xFF7FB0FF) else MaterialTheme.colorScheme.onSurface,
+                        color = if (url != null) LocalLook.current.link else MaterialTheme.colorScheme.onSurface,
                         modifier = if (url != null) Modifier.clickable { uri.openUri(url) } else Modifier,
                     )
                 }
