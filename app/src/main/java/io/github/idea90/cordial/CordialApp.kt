@@ -18,22 +18,50 @@ class CordialApp : Application(), ImageLoaderFactory {
         CrashLog.watchMainThread(this)
         runCatching { Notifier.ensureChannels(this) }
         runCatching { io.github.idea90.cordial.notify.Reminders.ensureChannel(this) }
-        runCatching { io.github.idea90.cordial.notify.Reminders.scheduleAll(this, client.prefs) }
+        // The user agent is worked out here, on the main thread: when it isn't cached it needs WebView,
+        // and WebView may block waiting on the main thread, so the thread below must never ask it.
+        userAgent
+        // Encrypted sign-in storage, settings and the connection take a while to set up. They're built
+        // off the main thread so the first frame doesn't wait; MainActivity waits for them instead.
+        Thread({
+            client
+            runCatching { io.github.idea90.cordial.notify.Reminders.scheduleAll(this, client.prefs) }
+        }, "client-start").start()
     }
 
-    /** A normal browser user agent, the same one the sign-in page uses. */
+    /**
+     * A normal browser user agent, the same one the sign-in page uses. Asking WebView for it starts
+     * WebView, which takes a few hundred milliseconds, so it's kept until WebView or Android updates.
+     */
     val userAgent: String by lazy {
-        runCatching { WebSettings.getDefaultUserAgent(this) }.getOrDefault("Mozilla/5.0 (Linux; Android)")
-            .replace("; wv", "")
-            .replace(Regex("Version/[\\d.]+ "), "")
+        val sp = getSharedPreferences("startup", MODE_PRIVATE)
+        val key = runCatching {
+            android.webkit.WebView.getCurrentWebViewPackage()?.let { "${it.packageName}:${it.longVersionCode}" }
+        }.getOrNull() + "|" + Build.FINGERPRINT
+        val cached = sp.getString("user_agent", null)
+        if (cached != null && sp.getString("user_agent_key", null) == key) {
+            cached
+        } else {
+            val fresh = runCatching { WebSettings.getDefaultUserAgent(this) }.getOrNull()
+                ?.replace("; wv", "")
+                ?.replace(Regex("Version/[\\d.]+ "), "")
+            if (fresh != null) sp.edit().putString("user_agent", fresh).putString("user_agent_key", key).apply()
+            fresh ?: "Mozilla/5.0 (Linux; Android)"
+        }
     }
 
-    val client: DiscordClient by lazy {
+    private val clientLazy = lazy {
         DiscordClient(this, userAgent).also { c ->
             c.onNotify = { m, ch -> notifier.show(m, ch) }
             c.onRead = { id -> notifier.cancel(id) }
         }
     }
+
+    /** Built on a background thread at start-up; touching it before then waits for it. */
+    val client: DiscordClient by clientLazy
+
+    /** True once [client] is built, so reading it won't wait. */
+    val clientBuilt: Boolean get() = clientLazy.isInitialized()
 
     val notifier: Notifier by lazy { Notifier(this, client) }
 

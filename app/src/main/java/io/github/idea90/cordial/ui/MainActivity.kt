@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -60,7 +61,10 @@ import io.github.idea90.cordial.notify.LiveService
 import io.github.idea90.cordial.notify.Notifier
 
 class MainActivity : ComponentActivity() {
-    private val client: DiscordClient get() = (application as CordialApp).client
+    private val app: CordialApp get() = application as CordialApp
+    private val client: DiscordClient get() = app.client
+    /** True once the client is built. It's built off the main thread at start-up; until then the window's background shows. */
+    private var loaded by mutableStateOf(false)
 
     /** A channel to open, from a tapped notification. */
     private var pendingChannel by mutableStateOf<String?>(null)
@@ -78,7 +82,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingChannel = target(intent)
-        locked = client.prefs.hasLock
         if (savedInstanceState == null) ShareInbox.take(intent)
         setContent {
             var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
@@ -87,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 CordialTheme {
                     CrashScreen(report, onContinue = { CrashLog.clear(this@MainActivity); crash = null })
                 }
-            } else {
+            } else if (loaded) {
             val c = client
             CordialTheme(c.prefs) {
                 val context = LocalContext.current
@@ -111,6 +114,24 @@ class MainActivity : ComponentActivity() {
             }
             }
         }
+        loadClient()
+    }
+
+    /** Waits for the client on a background thread, then shows the app. */
+    private fun loadClient() {
+        if (app.clientBuilt) { clientLoaded(); return }
+        Thread({
+            app.client
+            runOnUiThread { if (!isDestroyed) clientLoaded() }
+        }, "client-wait").start()
+    }
+
+    private fun clientLoaded() {
+        if (loaded) return
+        // The lock goes up before anything is shown, so nothing flashes behind it.
+        locked = client.prefs.hasLock
+        loaded = true
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) whenStarted()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -121,6 +142,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (loaded) whenStarted()
+    }
+
+    private fun whenStarted() {
         val p = client.prefs
         if (p.hasLock && leftAt > 0 && System.currentTimeMillis() - leftAt >= p.lockDelay * 1000L) locked = true
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!p.hasLock)
@@ -129,7 +154,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         leftAt = System.currentTimeMillis()
-        client.visible = false
+        if (loaded) client.visible = false
         super.onStop()
     }
 }
