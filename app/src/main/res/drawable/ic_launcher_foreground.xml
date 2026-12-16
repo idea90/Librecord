@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Duet: a circle and a rounded square overlapping, with a small tail. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M40,36 L68,36 Q76,36 76,44 L76,60 Q76,68 68,68 L52,68 L42,76 L43,68 L40,68 Q32,68 32,60 L32,44 Q32,36 40,36 Z M42,47 L42,51 L66,51 L66,47 Z M42,55 L42,59 L58,59 L58,55 Z" />
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="56">
+        <path
+            android:fillColor="#FFA8C7FF"
+            android:pathData="M25,50 A19,19 0 1,0 63,50 A19,19 0 1,0 25,50 Z" />
+        <path
+            android:fillColor="#FF5B86E5"
+            android:pathData="M59,40 L69,40 A12,12 0 0,1 81,52 L81,62 A12,12 0 0,1 69,74 L66,74 L52,82 L58,74 A12,12 0 0,1 47,62 L47,52 A12,12 0 0,1 59,40 Z" />
+        <group>
+            <clip-path android:pathData="M25,50 A19,19 0 1,0 63,50 A19,19 0 1,0 25,50 Z" />
+            <path
+                android:fillColor="#8C16233D"
+                android:pathData="M59,40 L69,40 A12,12 0 0,1 81,52 L81,62 A12,12 0 0,1 69,74 L59,74 A12,12 0 0,1 47,62 L47,52 A12,12 0 0,1 59,40 Z" />
+        </group>
+    </group>
 </vector>

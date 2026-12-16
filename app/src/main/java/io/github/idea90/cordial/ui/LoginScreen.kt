@@ -153,7 +153,7 @@ fun LoginScreen(userAgent: String, onToken: (String) -> Unit, onCancel: (() -> U
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(72.dp).clip(CircleShape).background(Blue),
+                    Modifier.size(72.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF16233D)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(100.dp))
