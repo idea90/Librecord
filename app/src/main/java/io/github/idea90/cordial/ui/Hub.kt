@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -901,7 +902,7 @@ fun ChannelHeader(c: DiscordClient, ch: Channel, title: String, onBack: () -> Un
     val nav = LocalNav.current
     val tone = rememberTone(c, ch.guildId)
     val g = c.guild(ch.guildId)
-    val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    val typing = WindowInsets.isImeVisible
     val sub = when {
         ch.isThread -> ch.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
         else -> listOfNotNull(g?.name, ch.guildId?.let { c.onlineCount(it) }?.takeIf { it > 0 }?.let { "%,d online".format(it) }).joinToString(" · ")
