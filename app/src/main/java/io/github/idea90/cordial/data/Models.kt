@@ -140,9 +140,16 @@ data class GuildSettings(
     val level: Int = 3,
     val suppressEveryone: Boolean = false,
     val channels: Map<String, ChannelSettings> = emptyMap(),
-)
+    val suppressRoles: Boolean = false,
+    /** When a timed mute ends, in epoch milliseconds; null for "until I turn it back on". */
+    val muteEnd: Long? = null,
+) {
+    val mutedNow: Boolean get() = muted && (muteEnd == null || muteEnd > System.currentTimeMillis())
+}
 
-data class ChannelSettings(val muted: Boolean = false, val level: Int = 3)
+data class ChannelSettings(val muted: Boolean = false, val level: Int = 3, val muteEnd: Long? = null) {
+    val mutedNow: Boolean get() = muted && (muteEnd == null || muteEnd > System.currentTimeMillis())
+}
 
 data class VoiceState(val userId: String, val channelId: String, val selfMute: Boolean, val selfDeaf: Boolean)
 

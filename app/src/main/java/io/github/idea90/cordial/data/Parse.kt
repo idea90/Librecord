@@ -113,7 +113,7 @@ object Parse {
     fun guildSettings(o: JSONObject): GuildSettings {
         val overrides = HashMap<String, ChannelSettings>()
         fun put(c: JSONObject, id: String) {
-            overrides[id] = ChannelSettings(c.optBoolean("muted"), c.optInt("message_notifications", 3))
+            overrides[id] = ChannelSettings(c.optBoolean("muted"), c.optInt("message_notifications", 3), muteEnd(c))
         }
         when (val co = o.opt("channel_overrides")) {
             is JSONArray -> co.mapObjects { c -> put(c, c.optString("channel_id")) }
@@ -125,7 +125,15 @@ object Parse {
             level = o.optInt("message_notifications", 3),
             suppressEveryone = o.optBoolean("suppress_everyone"),
             channels = overrides,
+            suppressRoles = o.optBoolean("suppress_roles"),
+            muteEnd = muteEnd(o),
         )
+    }
+
+    private fun muteEnd(o: JSONObject): Long? {
+        val end = o.optJSONObject("mute_config")?.str("end_time") ?: return null
+        return runCatching { java.time.OffsetDateTime.parse(end).toInstant().toEpochMilli() }
+            .recoverCatching { java.time.Instant.parse(end).toEpochMilli() }.getOrNull()
     }
 
     /** A server from READY or GUILD_CREATE. Newer gateways put some fields under "properties". */

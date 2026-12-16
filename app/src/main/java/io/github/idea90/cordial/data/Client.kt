@@ -127,6 +127,12 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     /** The channel on screen right now, set by the chat screen. */
     var openChannelId: String? = null
+        set(value) {
+            // Marked unread stays unread until you leave the chat and come back.
+            if (value != field) manualUnread.clear()
+            field = value
+        }
+    private val manualUnread = HashSet<String>()
     var visible = false
         set(value) {
             field = value
@@ -315,12 +321,12 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     fun settingsFor(guildId: String?): GuildSettings? = guildSettings[guildId ?: "@me"]
 
-    fun isGuildMuted(guildId: String?): Boolean = guildId != null && settingsFor(guildId)?.muted == true
+    fun isGuildMuted(guildId: String?): Boolean = guildId != null && settingsFor(guildId)?.mutedNow == true
 
     fun isChannelMuted(c: Channel): Boolean {
         val s = settingsFor(c.guildId) ?: return false
-        if (s.channels[c.id]?.muted == true) return true
-        return c.parentId?.let { s.channels[it]?.muted } == true
+        if (s.channels[c.id]?.mutedNow == true) return true
+        return c.parentId?.let { s.channels[it]?.mutedNow } == true
     }
 
     private var keywordCache: Pair<List<String>, Regex?> = emptyList<String>() to null
@@ -339,8 +345,8 @@ class DiscordClient(context: Context, val userAgent: String) {
     /** 0 all messages, 1 only mentions, 2 nothing. */
     fun notifyLevel(c: Channel): Int {
         val s = settingsFor(c.guildId)
-        if (c.isDm) return if (s?.channels?.get(c.id)?.muted == true) 2 else 0
-        if (s?.muted == true || isChannelMuted(c)) return 2
+        if (c.isDm) return if (s?.channels?.get(c.id)?.mutedNow == true) 2 else 0
+        if (s?.mutedNow == true || isChannelMuted(c)) return 2
         val own = s?.channels?.get(c.id)?.level?.takeIf { it in 0..2 }
             ?: c.parentId?.let { s?.channels?.get(it)?.level }?.takeIf { it in 0..2 }
         if (own != null) return own
@@ -787,7 +793,31 @@ class DiscordClient(context: Context, val userAgent: String) {
         scope.launch { runCatching { r.typing(channelId) } }
     }
 
+    /** Marks [m] and everything after it unread, like Discord's "Mark Unread". */
+    fun markUnread(m: Message) {
+        val r = rest ?: return
+        val list = messagesOf(m.channelId)
+        val i = list.indexOfFirst { it.id == m.id }
+        val before = list.getOrNull(i - 1)?.takeIf { i > 0 }?.id ?: ((m.id.toLongOrNull() ?: return) - 1).toString()
+        val ch = channel(m.channelId)
+        val myId = me?.id
+        val after = if (i >= 0) list.subList(i, list.size).toList() else listOf(m)
+        val count = after.count { x -> x.author.id != myId && !x.pending && (ch?.isDm == true || isMentioned(x, ch)) }
+        manualUnread.add(m.channelId)
+        ackJobs[m.channelId]?.cancel()
+        readState[m.channelId] = before
+        if (count > 0) mentionCounts[m.channelId] = count else mentionCounts.remove(m.channelId)
+        scope.launch {
+            try {
+                r.ackManual(m.channelId, before, count)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't mark it unread")
+            }
+        }
+    }
+
     fun markRead(channelId: String) {
+        if (channelId in manualUnread) return
         if (!visible || openChannelId != channelId || hasNewer[channelId] == true) return
         mentionCounts.remove(channelId)
         onRead?.invoke(channelId)
@@ -841,12 +871,25 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    private fun muteConfig(muted: Boolean): Any =
-        if (muted) JSONObject().put("selected_time_window", -1).put("end_time", JSONObject.NULL) else JSONObject.NULL
+    /** [seconds] is how long the mute lasts; -1 until you turn it back on. */
+    private fun muteConfig(muted: Boolean, seconds: Int): Any = if (!muted) JSONObject.NULL else JSONObject()
+        .put("selected_time_window", seconds)
+        .put("end_time", if (seconds > 0) java.time.Instant.now().plusSeconds(seconds.toLong()).toString() else JSONObject.NULL)
 
-    fun muteGuild(guildId: String, muted: Boolean) {
-        applySettingsLocally(guildId) { it.copy(muted = muted) }
-        pushSettings(guildId, JSONObject().put("muted", muted).put("mute_config", muteConfig(muted)))
+    private fun muteEndFor(muted: Boolean, seconds: Int): Long? =
+        if (muted && seconds > 0) System.currentTimeMillis() + seconds * 1000L else null
+
+    fun muteGuild(guildId: String, muted: Boolean, seconds: Int = -1) {
+        applySettingsLocally(guildId) { it.copy(muted = muted, muteEnd = muteEndFor(muted, seconds)) }
+        pushSettings(guildId, JSONObject().put("muted", muted).put("mute_config", muteConfig(muted, seconds)))
+    }
+
+    fun setSuppress(guildId: String, everyone: Boolean? = null, roles: Boolean? = null) {
+        applySettingsLocally(guildId) { it.copy(suppressEveryone = everyone ?: it.suppressEveryone, suppressRoles = roles ?: it.suppressRoles) }
+        val body = JSONObject()
+        everyone?.let { body.put("suppress_everyone", it) }
+        roles?.let { body.put("suppress_roles", it) }
+        pushSettings(guildId, body)
     }
 
     fun setGuildLevel(guildId: String, level: Int) {
@@ -854,12 +897,12 @@ class DiscordClient(context: Context, val userAgent: String) {
         pushSettings(guildId, JSONObject().put("message_notifications", level))
     }
 
-    fun muteChannel(c: Channel, muted: Boolean) {
+    fun muteChannel(c: Channel, muted: Boolean, seconds: Int = -1) {
         applySettingsLocally(c.guildId) { s ->
             val old = s.channels[c.id] ?: ChannelSettings()
-            s.copy(channels = s.channels + (c.id to old.copy(muted = muted)))
+            s.copy(channels = s.channels + (c.id to old.copy(muted = muted, muteEnd = muteEndFor(muted, seconds))))
         }
-        val o = JSONObject().put("muted", muted).put("mute_config", muteConfig(muted))
+        val o = JSONObject().put("muted", muted).put("mute_config", muteConfig(muted, seconds))
         pushSettings(c.guildId, JSONObject().put("channel_overrides", JSONObject().put(c.id, o)))
     }
 
@@ -1008,6 +1051,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         val gid = c?.guildId ?: m.guildId ?: return false
         val s = settingsFor(gid)
         if (m.mentionEveryone && s?.suppressEveryone != true) return true
+        if (s?.suppressRoles == true) return false
         val mine = guild(gid)?.myRoles ?: return false
         return m.mentionRoles.any { it in mine }
     }

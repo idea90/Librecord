@@ -158,6 +158,14 @@ class Rest(private val token: String, private val userAgent: String) {
         }
     }
 
+    /** Moves your read marker back to [messageId] on purpose, keeping [mentions] as the badge. */
+    suspend fun ackManual(channelId: String, messageId: String, mentions: Int) {
+        call {
+            request("/channels/$channelId/messages/$messageId/ack")
+                .post(jsonBody(JSONObject().put("manual", true).put("mention_count", mentions))).build()
+        }
+    }
+
     /** Ends this sign-in on Discord's side, so the token stops working. */
     suspend fun logout() {
         call {

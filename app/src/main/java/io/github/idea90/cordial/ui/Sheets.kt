@@ -134,6 +134,8 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
     var folderDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
     var leaveDialog by remember { mutableStateOf(false) }
+    var muteDialog by remember { mutableStateOf(false) }
+    if (muteDialog) MuteChoiceDialog("Mute ${g.name}", onClose = { muteDialog = false }) { c.muteGuild(guildId, true, it) }
     AppSheet(onClose) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconOrInitials(Cdn.guildIcon(g), g.name, 44.dp, RoundedCornerShape(14.dp))
@@ -144,11 +146,19 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         SheetItem("Search messages", Icons.Filled.Search) { nav.place = guildId; nav.push("search/$guildId"); onClose() }
         val firstText = c.visibleChannels(g).filter { it.type == ChannelType.TEXT }.minByOrNull { it.position }
         if (firstText != null) SheetItem("Members", Icons2.People) { nav.push("members/${firstText.id}"); onClose() }
-        val muted = settings?.muted == true
-        SheetItem(if (muted) "Unmute server" else "Mute server", Icons2.BellOff) { c.muteGuild(guildId, !muted) }
+        val muted = settings?.mutedNow == true
+        SheetItem(if (muted) "Unmute server" else "Mute server", Icons2.BellOff, sub = if (muted) mutedUntil(settings?.muteEnd) else null) {
+            if (muted) c.muteGuild(guildId, false) else muteDialog = true
+        }
         SheetLabel("Notifications")
         val level = settings?.level?.takeIf { it in 0..2 } ?: g.defaultNotifications.coerceIn(0, 1)
         levelNames.forEachIndexed { i, name -> RadioRow(name, level == i) { c.setGuildLevel(guildId, i) } }
+        SwitchRow("Suppress @everyone and @here", "They won't count as mentions or notify you.", settings?.suppressEveryone == true) {
+            c.setSuppress(guildId, everyone = it)
+        }
+        SwitchRow("Suppress all role @mentions", "Mentions of your roles won't notify you.", settings?.suppressRoles == true) {
+            c.setSuppress(guildId, roles = it)
+        }
         SheetLabel("Folders (kept in Librecord only)")
         SheetItem(if (folder == null) "Add to a folder" else "Move to another folder", Icons2.Folder) { folderDialog = true }
         if (folder != null) {
@@ -220,8 +230,12 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             }
         }
         val own = c.settingsFor(ch.guildId)?.channels?.get(ch.id)
-        val muted = own?.muted == true
-        SheetItem(if (muted) "Unmute" else "Mute", Icons2.BellOff) { c.muteChannel(ch, !muted) }
+        val muted = own?.mutedNow == true
+        var muteDialog by remember { mutableStateOf(false) }
+        if (muteDialog) MuteChoiceDialog(if (ch.isDm) "Mute ${ch.title}" else "Mute #${ch.name}", onClose = { muteDialog = false }) { c.muteChannel(ch, true, it) }
+        SheetItem(if (muted) "Unmute" else "Mute", Icons2.BellOff, sub = if (muted) mutedUntil(own?.muteEnd) else null) {
+            if (muted) c.muteChannel(ch, false) else muteDialog = true
+        }
         if (!ch.isDm && !voice) {
             SheetLabel("Notifications")
             RadioRow("Use the server's setting", own?.level == null || own.level == 3) { c.setChannelLevel(ch, 3) }
@@ -244,6 +258,47 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             onClose()
         }
     }
+}
+
+private val muteChoices = listOf(
+    "For 15 minutes" to 900,
+    "For 1 hour" to 3600,
+    "For 3 hours" to 10800,
+    "For 8 hours" to 28800,
+    "For 24 hours" to 86400,
+    "Until I turn it back on" to -1,
+)
+
+/** Asks how long to mute for; [onPick] gets seconds, or -1 for no end. */
+@Composable
+fun MuteChoiceDialog(title: String, onClose: () -> Unit, onPick: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = {
+            Column {
+                for ((label, seconds) in muteChoices) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable { onClose(); onPick(seconds) }.padding(horizontal = 8.dp, vertical = 14.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/** "Muted until 5:30 PM", or with the date when it's not today. */
+fun mutedUntil(end: Long?): String? {
+    end ?: return null
+    val at = java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault())
+    val today = at.toLocalDate() == java.time.LocalDate.now()
+    val fmt = if (today) java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+    else java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+    return "Muted until " + at.format(fmt)
 }
 
 @Composable
