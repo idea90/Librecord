@@ -109,20 +109,39 @@ import kotlin.math.sin
 
 // ---------------------------------------------------------------- Shapes
 
-/** A circle with soft waves around its edge, like Material's cookie and clover shapes. */
+/**
+ * A circle with soft waves around its edge, like Material's cookie and clover shapes.
+ *
+ * Built from a few smooth curves, six per wave. It used to be 160 straight lines whose last
+ * point repeated the first, and Android's drawing thread could spend 18 seconds of CPU turning
+ * that outline into triangles for a clip or a shadow, freezing the app.
+ */
 class WavyShape(private val lobes: Int, private val amp: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val r = minOf(cx, cy) / (1f + amp)
-        val path = Path()
-        val steps = 160
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps * 2f * PI.toFloat()
+        val n = lobes * 6
+        val xs = FloatArray(n)
+        val ys = FloatArray(n)
+        for (i in 0 until n) {
+            val t = i.toFloat() / n * 2f * PI.toFloat()
             val rr = r * (1f + amp * cos(lobes * t))
-            val x = cx + rr * cos(t - PI.toFloat() / 2f)
-            val y = cy + rr * sin(t - PI.toFloat() / 2f)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            xs[i] = cx + rr * cos(t - PI.toFloat() / 2f)
+            ys[i] = cy + rr * sin(t - PI.toFloat() / 2f)
+        }
+        // Catmull-Rom through the points, written as cubic curves.
+        val path = Path()
+        path.moveTo(xs[0], ys[0])
+        for (i in 0 until n) {
+            val p0 = (i - 1 + n) % n
+            val p2 = (i + 1) % n
+            val p3 = (i + 2) % n
+            path.cubicTo(
+                xs[i] + (xs[p2] - xs[p0]) / 6f, ys[i] + (ys[p2] - ys[p0]) / 6f,
+                xs[p2] - (xs[p3] - xs[i]) / 6f, ys[p2] - (ys[p3] - ys[i]) / 6f,
+                xs[p2], ys[p2],
+            )
         }
         path.close()
         return Outline.Generic(path)
@@ -379,7 +398,7 @@ fun HubHome(c: DiscordClient) {
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier.size(64.dp)
-                        .shadow(8.dp, Shapes2.Cookie, clip = false)
+                        .shadow(8.dp, CircleShape, clip = false)
                         .clip(Shapes2.Cookie)
                         .background(scheme.primary)
                         .clickable { nav.push("friends") },

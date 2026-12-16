@@ -104,8 +104,7 @@ object CrashLog {
     // ---- What Android's own threads are doing, for freeze reports ----
 
     // Android's drawing thread is native, so Java can't show its stack. The kernel can still say
-    // whether it's working or waiting, and what it's waiting in: a call to the system compositor
-    // (binder), the GPU driver, or a lock held by another thread in the app.
+    // whether it's working or waiting, and where in the kernel it waits.
 
     private class Task(val tid: String, val name: String, val state: String, val cpuTicks: Long)
 
@@ -119,26 +118,6 @@ object CrashLog {
             Task(dir.name, name, rest[0], rest[11].toLong() + rest[12].toLong())
         }.getOrNull()
     }
-
-    // System call numbers on 64-bit ARM phones.
-    private val armCalls = mapOf(
-        29 to "ioctl", 63 to "read", 64 to "write", 73 to "ppoll", 22 to "epoll_pwait",
-        98 to "futex (waiting on another thread in the app)", 101 to "nanosleep", 115 to "clock_nanosleep",
-        124 to "sched_yield", 215 to "munmap", 222 to "mmap", 233 to "madvise",
-    )
-
-    private fun syscallText(tid: String): String = runCatching {
-        val parts = File("/proc/self/task/$tid/syscall").readText().trim().split(' ')
-        val nr = parts[0].toIntOrNull() ?: return@runCatching parts[0]
-        if (nr < 0) return@runCatching "not in a system call"
-        val arm = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
-        val name = (if (arm) armCalls[nr] else null) ?: "system call $nr"
-        if (arm && nr in setOf(29, 63, 64) && parts.size > 1) {
-            val fd = parts[1].removePrefix("0x").toLong(16)
-            val target = runCatching { android.system.Os.readlink("/proc/self/fd/$fd") }.getOrNull()
-            "$name on ${target ?: "file $fd"}"
-        } else name
-    }.getOrElse { "unknown (${it.javaClass.simpleName})" }
 
     private fun wchan(tid: String): String =
         runCatching { File("/proc/self/task/$tid/wchan").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() && it != "0" } ?: "hidden"
@@ -162,7 +141,7 @@ object CrashLog {
                 "R" -> "running"; "S" -> "waiting"; "D" -> "stuck in the kernel"; else -> t.state
             }
             val label = if (t.tid == pid) "main" else t.name
-            "  $label: $state, used $usedMs ms of CPU in 1 s, in ${syscallText(t.tid)}, kernel: ${wchan(t.tid)}"
+            "  $label: $state, used $usedMs ms of CPU in 1 s, kernel: ${wchan(t.tid)}"
         }
     }.getOrElse { "  (couldn't read them: ${it.javaClass.simpleName})" }
 
