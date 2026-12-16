@@ -33,9 +33,12 @@ object CrashLog {
             while (true) {
                 if (answered.get()) {
                     answered.set(false)
-                    waitingSince = System.currentTimeMillis()
+                    saved = false
+                    // uptimeMillis stops while the phone sleeps. The wall clock doesn't, so after the
+                    // screen went off and the phone napped, a wall-clock check called it a freeze.
+                    waitingSince = android.os.SystemClock.uptimeMillis()
                     main.post { answered.set(true) }
-                } else if (!saved && System.currentTimeMillis() - waitingSince > 5_000) {
+                } else if (!saved && android.os.SystemClock.uptimeMillis() - waitingSince > 5_000) {
                     saved = true
                     runCatching {
                         val t = android.os.Looper.getMainLooper().thread
