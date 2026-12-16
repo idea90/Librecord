@@ -2,6 +2,7 @@
 
 package io.github.idea90.cordial.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -168,10 +169,30 @@ fun AppearanceScreen(c: DiscordClient) {
                         p.setWallpaper(uri.toString())
                     }
                 }
+                var gallery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
                 SettingRow(
                     "Chat wallpaper",
                     if (p.wallpaper.isEmpty()) "Pick a picture to show behind your messages." else "Tap to pick another picture.",
-                ) { pick.launch(arrayOf("image/*")) }
+                ) { gallery = true }
+                if (gallery) {
+                    MediaPickerSheet(
+                        onDismiss = { gallery = false },
+                        onPicked = { picked ->
+                            gallery = false
+                            val uri = picked.firstOrNull()?.uri
+                            if (uri != null) scope.launch {
+                                // Keep a copy, so the wallpaper stays even if the photo is deleted or gallery access ends.
+                                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveWallpaper(context, uri) }
+                                if (saved != null) p.setWallpaper(saved)
+                            }
+                        },
+                        max = 1,
+                        imagesOnly = true,
+                        title = "Pick a wallpaper",
+                        onFiles = { gallery = false; pick.launch(arrayOf("image/*")) },
+                    )
+                }
             }
             if (p.wallpaper.isNotEmpty()) {
                 item {
@@ -179,7 +200,13 @@ fun AppearanceScreen(c: DiscordClient) {
                         Slider(value = p.wallpaperDim, onValueChange = { p.setWallpaperDim((it * 20).toInt() / 20f) }, valueRange = 0f..0.9f, steps = 17)
                     }
                 }
-                item { SettingRow("Remove wallpaper", null) { p.setWallpaper("") } }
+                item {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    SettingRow("Remove wallpaper", null) {
+                        p.setWallpaper("")
+                        runCatching { java.io.File(context.filesDir, "wallpaper").deleteRecursively() }
+                    }
+                }
             }
 
             item { SectionLabel("Shapes") }
@@ -366,3 +393,12 @@ private fun Swatch(color: Color, name: String, selected: Boolean, onClick: () ->
         if (selected) Icon(Icons.Filled.Check, contentDescription = name, tint = if (color.luminance() > 0.5f) Color.Black else Color.White)
     }
 }
+
+/** Copies a picture into the app's own files as the chat wallpaper, and gives back its address. */
+private fun saveWallpaper(context: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    val dir = java.io.File(context.filesDir, "wallpaper").apply { mkdirs() }
+    val f = java.io.File(dir, "wallpaper-${System.currentTimeMillis()}")
+    context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } } ?: return null
+    dir.listFiles()?.forEach { if (it != f) it.delete() }
+    android.net.Uri.fromFile(f).toString()
+}.getOrNull()

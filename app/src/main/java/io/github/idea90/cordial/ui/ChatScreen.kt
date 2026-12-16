@@ -124,6 +124,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MAX_UPLOAD = 10L * 1024 * 1024
+private const val MAX_FILES = 10
 
 
 /** NSFW channels you said yes to in this run of the app. */
@@ -242,9 +243,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         }
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+    val addFiles: (List<Uri>) -> Unit = { uris ->
         scope.launch {
-            for (uri in uris) {
+            for (uri in uris.take((MAX_FILES - uploads.size).coerceAtLeast(0))) {
                 val up = withContext(Dispatchers.IO) { readUpload(context, uri) }
                 when {
                     up == null -> c.notice = "Couldn't read that file."
@@ -254,6 +255,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             }
         }
     }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> -> addFiles(uris) }
+    var gallery by remember { mutableStateOf(false) }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -557,7 +560,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         replyTo = null
                         editing = null
                     },
-                    onAttach = { filePicker.launch("*/*") },
+                    onAttach = {
+                        if (uploads.size >= MAX_FILES) c.notice = "You can add up to $MAX_FILES files to one message."
+                        else gallery = true
+                    },
                     onCamera = { openCamera() },
                     onEmoji = { picker = true },
                     onMic = {
@@ -586,6 +592,16 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     }
     }
 
+    if (gallery) {
+        MediaPickerSheet(
+            onDismiss = { gallery = false },
+            onPicked = { picked -> gallery = false; addFiles(picked.map { it.uri }) },
+            max = (MAX_FILES - uploads.size).coerceAtLeast(1),
+            sizeLimit = MAX_UPLOAD,
+            onCamera = { gallery = false; openCamera() },
+            onFiles = { gallery = false; filePicker.launch("*/*") },
+        )
+    }
     if (picker) {
         PickerSheet(
             c, channel?.guildId, reactOnly = false,

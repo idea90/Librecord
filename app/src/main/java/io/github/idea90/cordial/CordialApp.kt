@@ -80,6 +80,9 @@ class CordialApp : Application(), ImageLoaderFactory {
                 if (animateImages()) animated.create(result, options, loader) else null
             })
             add(VideoFrameDecoder.Factory())
+            // Gallery previews for the photo picker, made by Android's media store.
+            add(io.github.idea90.cordial.ui.GalleryThumbKeyer())
+            add(io.github.idea90.cordial.ui.GalleryThumbFetcher.Factory())
         }
         // Pictures stay in normal memory instead of being moved into the GPU's memory. On the
         // Pixel 9, the drawing thread stalled for 18 seconds at a time with almost nothing to
