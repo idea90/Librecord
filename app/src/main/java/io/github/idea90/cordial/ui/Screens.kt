@@ -742,7 +742,14 @@ fun SettingsScreen(c: DiscordClient) {
                     p.setDataSaver(opts[(i + 1) % opts.size].first)
                 }
             }
-            item { SwitchRow("Play GIFs", "GIFs from Tenor and similar play on their own.", p.autoplayGifs) { p.setAutoplayGifs(it) } }
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                SwitchRow("Play GIFs", "GIFs, animated emoji and stickers play on their own.", p.autoplayGifs) {
+                    p.setAutoplayGifs(it)
+                    // Pictures already loaded keep moving (or not) until they're loaded again.
+                    coil.Coil.imageLoader(ctx).memoryCache?.clear()
+                }
+            }
             item { SwitchRow("Show that I'm typing", "Others see \"typing…\" while you write.", p.sendTyping) { p.setSendTyping(it) } }
             item { SwitchRow("Hide 18+ channels", "Leaves age-restricted channels out of the list.", p.hideNsfw) { p.setHideNsfw(it) } }
             item { SectionLabel("Account") }

@@ -65,9 +65,16 @@ class CordialApp : Application(), ImageLoaderFactory {
 
     val notifier: Notifier by lazy { Notifier(this, client) }
 
+    /** True when GIFs and animated emoji should move. With Play GIFs off, or Data saver on, they show their first frame. */
+    private fun animateImages(): Boolean = !clientBuilt || client.prefs.let { it.autoplayGifs && !it.savingData() }
+
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
-            add(ImageDecoderDecoder.Factory())
+            val animated = ImageDecoderDecoder.Factory()
+            // Returning no decoder makes Coil fall back to its plain one, which shows the first frame.
+            add(coil.decode.Decoder.Factory { result, options, loader ->
+                if (animateImages()) animated.create(result, options, loader) else null
+            })
             add(VideoFrameDecoder.Factory())
         }
         .crossfade(true)
