@@ -173,7 +173,21 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    val listState = rememberLazyListState()
+    // Each chat starts fresh at its newest message, not where the last chat was scrolled to.
+    val listState = remember(channelId) { androidx.compose.foundation.lazy.LazyListState() }
+    // True while the list should stay on the newest message: from opening the chat until you
+    // scroll up, and again once you scroll back down.
+    var stick by remember(channelId) { mutableStateOf(c.highlight[channelId] == null) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect {
+            if (it is androidx.compose.foundation.interaction.DragInteraction.Start) stick = false
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }.collect { (moving, i) ->
+            if (!moving && i == 0) stick = true
+        }
+    }
 
     var text by rememberSaveable(channelId) { mutableStateOf(c.prefs.drafts[channelId].orEmpty()) }
     var replyTo by remember(channelId) { mutableStateOf<Message?>(null) }
@@ -226,7 +240,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
 
     DisposableEffect(channelId) {
         c.openChannelId = channelId
-        c.loadMessages(channelId)
+        // Opening a chat goes to its newest messages, even if you left it reading old ones,
+        // unless it was opened at one message (a reply, link, search or pin).
+        if (c.highlight[channelId] == null && c.hasNewer[channelId] == true) c.jumpToPresent(channelId)
+        else c.loadMessages(channelId)
         // Only the kind of chat goes in the freeze trail, never its name.
         val kind = c.channel(channelId)?.let { ch ->
             when {
@@ -331,6 +348,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         val id = target ?: return@LaunchedEffect
         val index = rows.indexOfFirst { it is Row2.Msg && it.m.id == id }
         if (index >= 0) {
+            stick = false
             listState.scrollToItem(index, -200)
             flashId = id
             c.highlight.remove(channelId)
@@ -341,8 +359,13 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
 
     // Follow new messages when already at the bottom.
     val newest = messages.lastOrNull()?.id
-    LaunchedEffect(newest) {
-        if (c.hasNewer[channelId] != true && c.highlight[channelId] == null && listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+    // Messages fetched on opening land below the cached ones; without this the list would stay on
+    // the old message it showed first.
+    LaunchedEffect(newest, rows.size) {
+        if (c.hasNewer[channelId] == true || c.highlight[channelId] != null) return@LaunchedEffect
+        val i = listState.firstVisibleItemIndex
+        if (stick && i > 2) listState.scrollToItem(0)
+        else if (stick || i <= 2) listState.animateScrollToItem(0)
     }
 
     val title = when {
