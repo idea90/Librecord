@@ -267,7 +267,15 @@ private fun SearchPill(
 private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
-    val all = c.sortedDms()
+    val pins = c.prefs.pinnedChats
+    val all = c.sortedDms().sortedBy { pins.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    val q = query.trim()
+    // Quick switcher: matching server channels under your chats.
+    val channelHits = if (q.length < 2) emptyList() else c.guilds.flatMap { g ->
+        c.visibleChannels(g)
+            .filter { (it.type == ChannelType.TEXT || it.type == ChannelType.ANNOUNCEMENT || it.isForum) && it.name.contains(q, ignoreCase = true) }
+            .map { g to it }
+    }.sortedBy { (_, ch) -> if (ch.name.startsWith(q, ignoreCase = true)) 0 else 1 }.take(30)
     val shown = all
         .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         .filter { !unreadOnly || (c.isUnread(it) && !c.isChannelMuted(it)) || c.mentions(it) > 0 }
@@ -295,7 +303,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
                 )
             }
             }
-                if (shown.isEmpty()) {
+                if (shown.isEmpty() && channelHits.isEmpty()) {
                     item {
                         Text(
                             when {
@@ -311,8 +319,32 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
                 items(shown, key = { it.id }) { ch ->
                     DmRow(c, ch, onClick = { nav.openChannel(ch.id) }, onLongClick = { onMenu(ch) })
                 }
+                if (channelHits.isNotEmpty()) {
+                    item(key = "hits-label") {
+                        Text(
+                            "Channels",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(channelHits, key = { "hit" + it.second.id }) { (g, ch) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { query = ""; nav.openChannel(ch.id) }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconOrInitials(Cdn.guildIcon(g), g.name, 40.dp, RoundedCornerShape(12.dp))
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text("# " + ch.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(g.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
-        SearchPill(glass, Modifier.align(Alignment.TopCenter), "Search chats", query, { query = it }, null, onAccount, c.me)
+        SearchPill(glass, Modifier.align(Alignment.TopCenter), "Search chats and channels", query, { query = it }, null, onAccount, c.me)
         GlassSurface(
             glass,
             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 4.dp).height(56.dp),
@@ -340,7 +372,10 @@ private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClic
     val single = ch.recipients.singleOrNull()
     val lastId = c.lastMessage[ch.id] ?: ch.lastMessageId
     val last = c.messagesOf(ch.id).lastOrNull { !it.pending && !it.failed }
+    val draft = c.prefs.drafts[ch.id]
+    val pinned = ch.id in c.prefs.pinnedChats
     val preview = when {
+        draft != null -> "Draft: $draft"
         last != null -> (if (last.author.id == c.me?.id) "You: " else if (ch.type == ChannelType.GROUP_DM) last.author.displayName + ": " else "") + previewText(last, c)
         ch.type == ChannelType.GROUP_DM -> "${ch.recipients.size + 1} members"
         single != null -> c.customStatus[single.id] ?: statusLabel(c.presence[single.id])
@@ -367,6 +402,7 @@ private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClic
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f),
                 )
+                if (pinned) Icon(Icons2.Pin, contentDescription = "Pinned", modifier = Modifier.padding(start = 6.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (lastId != null) {
                     Text(
                         Format.idTime(lastId),

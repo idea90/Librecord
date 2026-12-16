@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         private set
     var roleColors by mutableStateOf(sp.getBoolean("role_colors", true))
         private set
+    /** DMs pinned to the top of Chats, in order. */
+    var pinnedChats by mutableStateOf(readList("pinned_chats"))
+        private set
+    /** Unsent text for each channel, kept when you leave it. */
+    val drafts = androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(readMap("drafts")) }
     /** Frosted glass on the floating bars and buttons. */
     var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", true))
         private set
@@ -106,6 +111,21 @@ class Prefs(context: Context) {
     @JvmName("changeAvatarSize") fun setAvatarSize(v: Int) { avatarSize = v; sp.edit().putInt("avatar_size", v).apply() }
     @JvmName("changeServerShape") fun setServerShape(v: String) { serverShape = v; sp.edit().putString("server_shape", v).apply() }
     @JvmName("changeSpacing") fun setSpacing(v: Float) { spacing = v; sp.edit().putFloat("spacing", v).apply() }
+    @JvmName("changePinnedChats") fun setPinnedChats(ids: List<String>) {
+        pinnedChats = ids
+        sp.edit().putString("pinned_chats", JSONArray(ids).toString()).apply()
+    }
+    fun setDraft(channelId: String, text: String) {
+        if (text.isBlank()) {
+            if (drafts.remove(channelId) == null) return
+        } else {
+            if (drafts[channelId] == text) return
+            drafts[channelId] = text
+        }
+        val o = JSONObject()
+        drafts.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString("drafts", o.toString()).apply()
+    }
     @JvmName("changeLiquidGlass") fun setLiquidGlass(v: Boolean) { liquidGlass = v; sp.edit().putBoolean("liquid_glass", v).apply() }
     @JvmName("changeRoleColors") fun setRoleColors(v: Boolean) { roleColors = v; sp.edit().putBoolean("role_colors", v).apply() }
     @JvmName("changeClock") fun setClock(v: String) { clock = v; sp.edit().putString("clock", v).apply() }
@@ -151,6 +171,11 @@ class Prefs(context: Context) {
         }
         sp.edit().putString("folders", a.toString()).putBoolean("folders_from_discord", fromDiscord).apply()
     }
+
+    private fun readMap(key: String): Map<String, String> = runCatching {
+        val o = JSONObject(sp.getString(key, "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
 
     private fun readList(key: String): List<String> = runCatching {
         val a = JSONArray(sp.getString(key, "[]"))

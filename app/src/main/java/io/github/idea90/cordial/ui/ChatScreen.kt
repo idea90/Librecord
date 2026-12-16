@@ -84,6 +84,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import io.github.idea90.cordial.data.idCompare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,6 +131,7 @@ private sealed class Row2 {
     abstract val key: String
     data class Msg(val m: Message, val grouped: Boolean) : Row2() { override val key get() = "m" + m.id }
     data class Day(val ts: String, val id: String) : Row2() { override val key get() = "d$id" }
+    data class NewLine(val id: String) : Row2() { override val key get() = "new$id" }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,7 +171,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
 
-    var text by rememberSaveable(channelId) { mutableStateOf("") }
+    var text by rememberSaveable(channelId) { mutableStateOf(c.prefs.drafts[channelId].orEmpty()) }
     var replyTo by remember(channelId) { mutableStateOf<Message?>(null) }
     var editing by remember(channelId) { mutableStateOf<Message?>(null) }
     val uploads = remember(channelId) { mutableStateListOf<Upload>() }
@@ -177,6 +186,19 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var recording by remember { mutableStateOf(false) }
     var level by remember { mutableStateOf(0f) }
     var recSeconds by remember { mutableIntStateOf(0) }
+
+    // Keep unsent text as a draft for this channel.
+    val latestText by rememberUpdatedState(text)
+    val latestEditing by rememberUpdatedState(editing)
+    LaunchedEffect(channelId, text) {
+        delay(400)
+        if (editing == null) c.prefs.setDraft(channelId, text)
+    }
+    DisposableEffect(channelId) {
+        onDispose { if (latestEditing == null) c.prefs.setDraft(channelId, latestText) }
+    }
+    // Where you stopped reading when you opened the channel, for the "New" line.
+    val unreadFrom = remember(channelId) { c.channel(channelId)?.let { if (c.isUnread(it)) c.readState[channelId] else null } }
 
     DisposableEffect(channelId) {
         c.openChannelId = channelId
@@ -243,7 +265,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             if (!seen.add(m.id)) continue
 
             val prev = messages.getOrNull(i - 1)
-            out.add(Row2.Msg(m, groupsWith(prev, m)))
+            val firstNew = unreadFrom != null && prev != null && idCompare(m.id, unreadFrom) > 0 && idCompare(prev.id, unreadFrom) <= 0
+            out.add(Row2.Msg(m, groupsWith(prev, m) && !firstNew))
+            if (firstNew) out.add(Row2.NewLine(m.id))
             if (prev == null || !Format.sameDay(prev.timestamp, m.timestamp)) out.add(Row2.Day(m.timestamp, m.id))
         }
         out
@@ -322,6 +346,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                                 onSwipeBack = onBack,
                             )
                             is Row2.Day -> DayDivider(row.ts)
+                            is Row2.NewLine -> NewDivider()
                         }
                     }
                     item(key = "top") {
@@ -403,6 +428,28 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 }
                 if (c.state != Gateway.State.CONNECTED) {
                     Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp).clip(RoundedCornerShape(12.dp))) { ConnectionBar(c.state) }
+                }
+            }
+
+            // Jump up to the first unread message when it's above the screen.
+            val newIndex = rows.indexOfFirst { it is Row2.NewLine }
+            val lastVisible by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
+            if (newIndex >= 0 && lastVisible < newIndex) {
+                GlassSurface(
+                    glass,
+                    Modifier.align(Alignment.TopCenter).padding(top = topSpace + 8.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    cornerRadius = 20.dp,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    fallback = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = { scope.launch { listState.animateScrollToItem(newIndex) } },
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("New messages above", style = MaterialTheme.typography.labelMedium)
+                        Text("  Jump", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
 
@@ -664,8 +711,29 @@ private fun Composer(
     onRemoveUpload: (Upload) -> Unit,
     onSend: () -> Unit,
 ) {
+    var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val value = if (tfv.text == text) tfv else TextFieldValue(text, TextRange(text.length))
+    val set: (TextFieldValue) -> Unit = { tfv = it; onText(it.text) }
     Surface(color = if (glass == null) MaterialTheme.colorScheme.surface else Color.Transparent) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            if (text.isNotEmpty()) {
+                FormatBar(
+                    glass,
+                    onWrap = { mark ->
+                        val t = value.text
+                        val s = minOf(value.selection.start, value.selection.end).coerceIn(0, t.length)
+                        val e = maxOf(value.selection.start, value.selection.end).coerceIn(0, t.length)
+                        val out = t.substring(0, s) + mark + t.substring(s, e) + mark + t.substring(e)
+                        set(TextFieldValue(out, if (s == e) TextRange(s + mark.length) else TextRange(s + mark.length, e + mark.length)))
+                    },
+                    onQuote = {
+                        val t = value.text
+                        val s = minOf(value.selection.start, value.selection.end).coerceIn(0, t.length)
+                        val lineStart = if (s == 0) 0 else t.lastIndexOf('\n', s - 1) + 1
+                        set(TextFieldValue(t.substring(0, lineStart) + "> " + t.substring(lineStart), TextRange(s + 2)))
+                    },
+                )
+            }
             if (replyTo != null || editing != null || uploads.isNotEmpty()) {
             GlassSurface(
                 glass,
@@ -740,8 +808,8 @@ private fun Composer(
                     elevation = 6.dp,
                 ) {
                 TextField(
-                    value = text,
-                    onValueChange = onText,
+                    value = value,
+                    onValueChange = set,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 6,
                     shape = RoundedCornerShape(24.dp),
@@ -789,6 +857,56 @@ private fun Composer(
             }
         }
     }
+}
+
+/** The line above the first message you haven't read. */
+@Composable
+private fun NewDivider() {
+    val red = MaterialTheme.colorScheme.error
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(red))
+        Text("New", color = red, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** Buttons that wrap the selected text in Markdown. */
+@Composable
+private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () -> Unit) {
+    GlassSurface(
+        glass,
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
+        shape = RoundedCornerShape(18.dp),
+        cornerRadius = 18.dp,
+        elevation = 4.dp,
+    ) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val btn: @Composable (String, String, androidx.compose.ui.text.TextStyle) -> Unit = { label, desc, style ->
+                Box(
+                    Modifier.height(36.dp).widthIn(min = 40.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = desc) { if (label == "❝") onQuote() else onWrap(markFor(label)) }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = style) }
+            }
+            val base = MaterialTheme.typography.labelLarge
+            btn("B", "Bold", base.copy(fontWeight = FontWeight.Bold))
+            btn("I", "Italic", base.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
+            btn("U", "Underline", base.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
+            btn("S", "Strikethrough", base.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough))
+            btn("</>", "Code", base.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+            btn("Spoiler", "Spoiler", base)
+            btn("❝", "Quote", base)
+        }
+    }
+}
+
+private fun markFor(label: String) = when (label) {
+    "B" -> "**"
+    "I" -> "*"
+    "U" -> "__"
+    "S" -> "~~"
+    "</>" -> "`"
+    else -> "||"
 }
 
 @Composable

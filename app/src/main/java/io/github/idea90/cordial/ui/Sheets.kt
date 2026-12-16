@@ -201,6 +201,14 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (!voice) SheetItem("Mark as read") { c.markAllRead(listOf(ch) + if (ch.isDm) emptyList() else c.threadsOf(ch)); onClose() }
+        if (ch.isDm) {
+            val pins = c.prefs.pinnedChats
+            val pinned = ch.id in pins
+            SheetItem(if (pinned) "Unpin from the top" else "Pin to the top", Icons2.Pin) {
+                c.prefs.setPinnedChats(if (pinned) pins - ch.id else pins + ch.id)
+                onClose()
+            }
+        }
         val own = c.settingsFor(ch.guildId)?.channels?.get(ch.id)
         val muted = own?.muted == true
         SheetItem(if (muted) "Unmute" else "Mute", Icons2.BellOff) { c.muteChannel(ch, !muted) }
