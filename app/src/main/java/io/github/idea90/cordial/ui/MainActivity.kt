@@ -177,12 +177,13 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val arg = route?.substringAfter('/', "").orEmpty()
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // Turned sideways or on a big screen: lists on the left, the chat on the right.
-        val wide = maxWidth >= 720.dp
+        val total = maxWidth
+        val wide = total >= 720.dp
         androidx.compose.runtime.SideEffect { nav.replaceChats = wide }
         val paneRoute = route == null || route.startsWith("chat/") || route.startsWith("forum/")
         if (wide && paneRoute) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width((maxWidth * 0.4f).coerceIn(320.dp, 440.dp)).fillMaxHeight()) { BrowseScreen(c) }
+                Box(Modifier.width((total * 0.4f).coerceIn(320.dp, 440.dp)).fillMaxHeight()) { BrowseScreen(c) }
                 androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when {
