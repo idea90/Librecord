@@ -701,6 +701,34 @@ fun SettingsScreen(c: DiscordClient) {
                     }
                 }
             }
+            item { SectionLabel("Privacy") }
+            item {
+                var setting by remember { mutableStateOf(false) }
+                SettingRow(
+                    if (p.hasLock) "Change PIN" else "App lock",
+                    if (p.hasLock) "Cordial asks for your PIN when you open it." else "Ask for a PIN when you open Cordial.",
+                ) { setting = true }
+                if (setting) SetPinDialog(onSave = { p.setPin(it); setting = false; c.notice = "App lock is on." }, onClose = { setting = false })
+            }
+            if (p.hasLock) {
+                item {
+                    val bioOk = remember { canUseBiometric(context) }
+                    SwitchRow(
+                        "Unlock with fingerprint",
+                        if (bioOk) "Use your fingerprint or face instead of the PIN." else "Set up a fingerprint in Android's settings first.",
+                        p.lockBiometric, enabled = bioOk,
+                    ) { p.setLockBiometric(it) }
+                }
+                item {
+                    val opts = listOf(0 to "Right away", 60 to "After 1 minute", 300 to "After 5 minutes", 1800 to "After 30 minutes")
+                    val i = opts.indexOfFirst { it.first == p.lockDelay }.coerceAtLeast(0)
+                    SettingRow("Lock again", opts[i].second + " in the background. Tap to change.") {
+                        p.setLockDelay(opts[(i + 1) % opts.size].first)
+                    }
+                }
+                item { SettingRow("Turn off app lock", null) { p.setPin(null) } }
+            }
+            item { SwitchRow("Hide media", "Pictures and GIFs stay blurred until you tap them.", p.hideMedia) { p.setHideMedia(it) } }
             item { SectionLabel("Look") }
             item {
                 SettingRow("Appearance", "Theme, accent color, font, message layout, shapes and more.") { nav.push("appearance") }
@@ -732,7 +760,7 @@ fun SettingsScreen(c: DiscordClient) {
 private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 
-private fun use24(context: android.content.Context, p: io.github.idea90.cordial.data.Prefs): Boolean = when (p.clock) {
+internal fun use24(context: android.content.Context, p: io.github.idea90.cordial.data.Prefs): Boolean = when (p.clock) {
     "12" -> false
     "24" -> true
     else -> android.text.format.DateFormat.is24HourFormat(context)

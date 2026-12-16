@@ -58,11 +58,21 @@ class MainActivity : ComponentActivity() {
 
     /** A channel to open, from a tapped notification. */
     private var pendingChannel by mutableStateOf<String?>(null)
+    /** Covered by the lock screen until you unlock. */
+    private var locked by mutableStateOf(false)
+    private var leftAt = 0L
+
+    private fun target(intent: Intent?): String? {
+        val ch = intent?.getStringExtra(Notifier.EXTRA_CHANNEL) ?: return null
+        val msg = intent.getStringExtra(io.github.idea90.cordial.notify.Reminders.EXTRA_MESSAGE)
+        return if (msg != null) "$ch/$msg" else ch
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingChannel = intent?.getStringExtra(Notifier.EXTRA_CHANNEL)
+        pendingChannel = target(intent)
+        locked = client.prefs.hasLock
         if (savedInstanceState == null) ShareInbox.take(intent)
         setContent {
             var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
@@ -83,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(c.token, c.prefs.notifications) { LiveService.update(context) }
                 when {
+                    locked && c.prefs.hasLock -> LockScreen(c.prefs) { locked = false }
                     c.token == null -> LoginScreen(userAgent = c.userAgent, onToken = { c.signIn(it) })
                     c.addingAccount -> LoginScreen(
                         userAgent = c.userAgent,
@@ -98,16 +109,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(Notifier.EXTRA_CHANNEL)?.let { pendingChannel = it }
+        target(intent)?.let { pendingChannel = it }
         ShareInbox.take(intent)
     }
 
     override fun onStart() {
         super.onStart()
+        val p = client.prefs
+        if (p.hasLock && leftAt > 0 && System.currentTimeMillis() - leftAt >= p.lockDelay * 1000L) locked = true
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!p.hasLock)
         client.visible = true
     }
 
     override fun onStop() {
+        leftAt = System.currentTimeMillis()
         client.visible = false
         super.onStop()
     }
@@ -133,7 +148,8 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val id = pendingChannel ?: return@LaunchedEffect
         if (!c.ready) return@LaunchedEffect
         nav.home()
-        nav.openChannel(id)
+        val msg = id.substringAfter('/', "")
+        if (msg.isNotEmpty()) nav.openMessage(id.substringBefore('/'), msg) else nav.openChannel(id)
         onOpened()
     }
 
@@ -151,6 +167,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("forum/") -> ForumScreen(c, arg)
             route.startsWith("threads/") -> ThreadsScreen(c, arg)
             route == "friends" -> FriendsScreen(c)
+            route == "saved" -> SavedScreen(c)
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
             else -> BrowseScreen(c)

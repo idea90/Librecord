@@ -54,6 +54,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.blur
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -328,6 +330,34 @@ private fun ThreadChip(t: io.github.idea90.cordial.data.Channel, onClick: () -> 
                     style = MaterialTheme.typography.labelSmall, color = LocalLook.current.link,
                 )
             }
+        }
+    }
+}
+
+/** With Hide media on, blurs a picture until it's tapped. */
+@Composable
+private fun MediaVeil(c: DiscordClient, key: String, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+    var shown by remember(key) { mutableStateOf(false) }
+    if (!c.prefs.hideMedia || shown) {
+        Box(modifier) { content(Modifier) }
+        return
+    }
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31
+    Box(modifier) {
+        content(if (canBlur) Modifier.blur(40.dp) else Modifier.alpha(0f))
+        Box(
+            Modifier.matchParentSize().clip(RoundedCornerShape(10.dp))
+                .background(if (canBlur) Color.Black.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable { shown = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "Tap to show",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
     }
 }
@@ -612,18 +642,21 @@ c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) 
         AudioPlayer(a.url, a.filename, a.durationSecs, if (voice) a.waveform ?: "" else a.waveform)
     } else if (a.isImage && a.url.isNotEmpty()) {
         val ratio = ratioOf(a.width, a.height)
+        MediaVeil(c, a.url, Modifier.padding(top = 6.dp)) { veil ->
         AsyncImage(
             model = a.proxyUrl ?: a.url,
             contentDescription = a.filename,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.padding(top = 6.dp)
+            modifier = Modifier
                 .widthIn(max = if (ratio < 1f) 220.dp else 320.dp)
                 .fillMaxWidth()
                 .aspectRatio(ratio)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable { onOpenImage(a.url) },
+                .clickable { onOpenImage(a.url) }
+                .then(veil),
         )
+        }
     } else {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -675,13 +708,15 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
     }
     if (e.type == "image" || e.type == "gifv") {
         val img = e.thumbnailUrl ?: e.imageUrl ?: return
+        MediaVeil(c, img, Modifier.padding(top = 6.dp)) { veil ->
         AsyncImage(
             model = img,
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.padding(top = 6.dp).widthIn(max = 320.dp).heightIn(max = 320.dp)
-                .clip(RoundedCornerShape(10.dp)).clickable { onOpenImage(img) },
+            modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 320.dp)
+                .clip(RoundedCornerShape(10.dp)).clickable { onOpenImage(img) }.then(veil),
         )
+        }
         return
     }
     if (e.title == null && e.description == null && e.imageUrl == null && e.thumbnailUrl == null &&

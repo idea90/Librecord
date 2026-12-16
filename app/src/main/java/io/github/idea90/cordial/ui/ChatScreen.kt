@@ -178,6 +178,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val uploads = remember(channelId) { mutableStateListOf<Upload>() }
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
+    var remindFor by remember { mutableStateOf<Message?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
     var picker by remember { mutableStateOf(false) }
     var reactPicker by remember { mutableStateOf<Message?>(null) }
@@ -643,6 +644,12 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     clipboard.setText(AnnotatedString(messageLink(channel?.guildId, channelId, m.id)))
                     c.notice = "Link copied."
                 }
+                val isSaved = c.prefs.isSaved(m.id)
+                item(if (isSaved) "Remove from saved" else "Save message", Icons2.Bookmark) {
+                    c.prefs.toggleSaved(m, channel?.guildId)
+                    c.notice = if (isSaved) "Removed from saved." else "Saved. Find it under Saved in Chats."
+                }
+                item("Remind me", Icons2.Alarm) { remindFor = m }
             }
             if (m.content.isNotEmpty()) {
                 item("Copy text", Icons2.Copy) { clipboard.setText(AnnotatedString(m.content)) }
@@ -663,6 +670,14 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 item("Delete", null, MaterialTheme.colorScheme.error) { confirmDelete = m }
             }
             Box(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
+        }
+    }
+
+    remindFor?.let { m ->
+        RemindSheet(onClose = { remindFor = null }) { at ->
+            remindFor = null
+            io.github.idea90.cordial.notify.Reminders.add(context, c.prefs, m, channel?.guildId, at)
+            c.notice = "Reminder set for " + remindLabel(context, c.prefs, at) + "."
         }
     }
 

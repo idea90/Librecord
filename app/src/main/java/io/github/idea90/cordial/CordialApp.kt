@@ -16,6 +16,8 @@ class CordialApp : Application(), ImageLoaderFactory {
         super.onCreate()
         CrashLog.install(this)
         runCatching { Notifier.ensureChannels(this) }
+        runCatching { io.github.idea90.cordial.notify.Reminders.ensureChannel(this) }
+        runCatching { io.github.idea90.cordial.notify.Reminders.scheduleAll(this, client.prefs) }
     }
 
     /** A normal browser user agent, the same one the sign-in page uses. */

@@ -74,6 +74,22 @@ class Prefs(context: Context) {
         private set
     var quietTo by mutableStateOf(sp.getInt("quiet_to", 7 * 60))
         private set
+    /** Messages you saved in Cordial, newest first. Kept on the phone only. */
+    val saved = androidx.compose.runtime.mutableStateListOf<Message>().apply { addAll(readMessages("saved")) }
+    /** Reminders waiting to go off, soonest first. */
+    val reminders = androidx.compose.runtime.mutableStateListOf<Reminder>().apply { addAll(readReminders()) }
+    /** Pictures stay blurred until you tap them. */
+    var hideMedia by mutableStateOf(sp.getBoolean("hide_media", false))
+        private set
+    /** App lock: a salted hash of your PIN, or empty when the lock is off. */
+    var lockHash by mutableStateOf(sp.getString("lock_hash", "") ?: "")
+        private set
+    var lockBiometric by mutableStateOf(sp.getBoolean("lock_biometric", false))
+        private set
+    /** Seconds Cordial can be in the background before it locks again. */
+    var lockDelay by mutableIntStateOf(sp.getInt("lock_delay", 60))
+        private set
+    val hasLock: Boolean get() = lockHash.isNotEmpty()
     /** Frosted glass on the floating bars and buttons. */
     var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", true))
         private set
@@ -134,6 +150,67 @@ class Prefs(context: Context) {
         val now = java.util.Calendar.getInstance()
         val m = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
         return if (quietFrom < quietTo) m in quietFrom until quietTo else m >= quietFrom || m < quietTo
+    }
+    fun isSaved(id: String): Boolean = saved.any { it.id == id }
+    fun toggleSaved(m: Message, guildId: String?) {
+        val at = saved.indexOfFirst { it.id == m.id }
+        if (at >= 0) saved.removeAt(at) else saved.add(0, MessageCodec.fromJson(MessageCodec.toJson(m, guildId)))
+        val a = JSONArray()
+        for (x in saved) a.put(MessageCodec.toJson(x, x.guildId))
+        sp.edit().putString("saved", a.toString()).apply()
+    }
+    fun addReminder(r: Reminder) {
+        reminders.add(r)
+        reminders.sortBy { it.at }
+        writeReminders()
+    }
+    fun removeReminder(id: String): Reminder? {
+        val at = reminders.indexOfFirst { it.id == id }
+        if (at < 0) return null
+        val r = reminders.removeAt(at)
+        writeReminders()
+        return r
+    }
+    private fun writeReminders() {
+        val a = JSONArray()
+        for (r in reminders) a.put(JSONObject().put("id", r.id).put("at", r.at).put("message", MessageCodec.toJson(r.message, r.message.guildId)))
+        sp.edit().putString("reminders", a.toString()).commit()
+    }
+    private fun readReminders(): List<Reminder> = runCatching {
+        val a = JSONArray(sp.getString("reminders", "[]"))
+        (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val o = a.getJSONObject(i)
+                Reminder(o.getString("id"), o.getLong("at"), MessageCodec.fromJson(o.getJSONObject("message")))
+            }.getOrNull()
+        }.sortedBy { it.at }
+    }.getOrDefault(emptyList())
+    private fun readMessages(key: String): List<Message> = runCatching {
+        val a = JSONArray(sp.getString(key, "[]"))
+        (0 until a.length()).mapNotNull { i -> runCatching { MessageCodec.fromJson(a.getJSONObject(i)) }.getOrNull() }
+    }.getOrDefault(emptyList())
+    @JvmName("changeHideMedia") fun setHideMedia(v: Boolean) { hideMedia = v; sp.edit().putBoolean("hide_media", v).apply() }
+    @JvmName("changeLockBiometric") fun setLockBiometric(v: Boolean) { lockBiometric = v; sp.edit().putBoolean("lock_biometric", v).apply() }
+    @JvmName("changeLockDelay") fun setLockDelay(v: Int) { lockDelay = v; sp.edit().putInt("lock_delay", v).apply() }
+    /** Sets the PIN, or turns the lock off with null. */
+    fun setPin(pin: String?) {
+        if (pin == null) {
+            lockHash = ""; lockBiometric = false
+            sp.edit().remove("lock_hash").remove("lock_salt").putBoolean("lock_biometric", false).apply()
+            return
+        }
+        val salt = java.util.UUID.randomUUID().toString()
+        lockHash = hashPin(pin, salt)
+        sp.edit().putString("lock_hash", lockHash).putString("lock_salt", salt).apply()
+    }
+    fun checkPin(pin: String): Boolean {
+        val salt = sp.getString("lock_salt", "") ?: ""
+        return hasLock && java.security.MessageDigest.isEqual(hashPin(pin, salt).toByteArray(), lockHash.toByteArray())
+    }
+    private fun hashPin(pin: String, salt: String): String {
+        val f = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt.toByteArray(), 20_000, 256)
+        return android.util.Base64.encodeToString(f.generateSecret(spec).encoded, android.util.Base64.NO_WRAP)
     }
     @JvmName("changePinnedChats") fun setPinnedChats(ids: List<String>) {
         pinnedChats = ids

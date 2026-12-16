@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -285,7 +286,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
             LazyColumn(Modifier.fillMaxSize().glassSource(glass), contentPadding = PaddingValues(top = GlassTopSpace, bottom = bottom + 72.dp)) {
             item(key = "chips") {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val chipColors = FilterChipDefaults.filterChipColors(
@@ -299,6 +300,13 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
                     onClick = { nav.push("friends") },
                     label = { Text(if (incoming > 0) "Friends · $incoming" else "Friends") },
                     leadingIcon = { Icon(Icons2.People, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    colors = chipColors,
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { nav.push("saved") },
+                    label = { Text("Saved") },
+                    leadingIcon = { Icon(Icons2.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     colors = chipColors,
                 )
             }
