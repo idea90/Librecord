@@ -19,6 +19,36 @@ object CrashLog {
         }
     }
 
+    /**
+     * Watches for the app freezing: if the main thread doesn't answer for 5 seconds, saves what it
+     * was doing, so the next launch can show it (Android's "isn't responding" leaves no trace).
+     */
+    fun watchMainThread(context: Context) {
+        val app = context.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val answered = java.util.concurrent.atomic.AtomicBoolean(true)
+            var waitingSince = 0L
+            var saved = false
+            while (true) {
+                if (answered.get()) {
+                    answered.set(false)
+                    waitingSince = System.currentTimeMillis()
+                    main.post { answered.set(true) }
+                } else if (!saved && System.currentTimeMillis() - waitingSince > 5_000) {
+                    saved = true
+                    runCatching {
+                        val t = android.os.Looper.getMainLooper().thread
+                        val e = IllegalStateException("The app froze: the main thread was stuck for over 5 seconds")
+                        e.stackTrace = t.stackTrace
+                        write(app, "Froze on the main thread", e)
+                    }
+                }
+                Thread.sleep(1_000)
+            }
+        }, "freeze-watch").apply { isDaemon = true }.start()
+    }
+
     /** Records a problem that was caught, so it still shows up. */
     fun note(context: Context, where: String, e: Throwable) {
         runCatching { write(context.applicationContext, "Caught in $where", e) }

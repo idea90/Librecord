@@ -19,8 +19,8 @@ object Permissions {
         return if (perms and ADMINISTRATOR != 0L) ALL else perms
     }
 
-    fun forChannel(guild: Guild, channel: Channel, myId: String): Long {
-        val base = base(guild, myId)
+    fun forChannel(guild: Guild, channel: Channel, myId: String, known: Long? = null): Long {
+        val base = known ?: base(guild, myId)
         if (base == ALL) return ALL
         val roles = guild.myRoles ?: return ALL
         var perms = base
@@ -42,8 +42,8 @@ object Permissions {
         return perms
     }
 
-    fun canView(guild: Guild, channel: Channel, myId: String): Boolean =
-        forChannel(guild, channel, myId) and VIEW_CHANNEL != 0L
+    fun canView(guild: Guild, channel: Channel, myId: String, known: Long? = null): Boolean =
+        forChannel(guild, channel, myId, known) and VIEW_CHANNEL != 0L
 
     fun canSend(guild: Guild, channel: Channel, myId: String): Boolean =
         forChannel(guild, channel, myId) and SEND_MESSAGES != 0L

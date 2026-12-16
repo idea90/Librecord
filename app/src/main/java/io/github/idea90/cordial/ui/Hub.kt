@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -218,7 +219,11 @@ fun cardServers(c: DiscordClient, max: Int = 5): List<Guild> {
     for (id in c.prefs.recentServers) { if (out.size >= max) break; c.guild(id)?.let { out.putIfAbsent(id, it) } }
     if (out.size < max) {
         val rest = c.railEntries().flatMap { e -> when (e) { is RailEntry.Single -> listOf(e.guild); is RailEntry.Group -> e.guilds } }
-        for (g in rest.sortedByDescending { c.guildMentions(it) * 2 + if (c.guildUnread(it)) 1 else 0 }) {
+        // Score each server once: sorting with a selector would redo the unread check (a permission
+        // check of every channel) on every comparison, which froze the app with many servers.
+        val scored = rest.filter { it.id !in out }.map { g -> g to c.guildMentions(g) * 2 }
+            .let { list -> if (list.size > 40) list else list.map { (g, s) -> g to s + if (c.guildUnread(g)) 1 else 0 } }
+        for (g in scored.sortedByDescending { it.second }.map { it.first }) {
             if (out.size >= max) break
             out.putIfAbsent(g.id, g)
         }
@@ -286,7 +291,7 @@ fun HubHome(c: DiscordClient) {
             if (!c.ready) {
                 CenterNote("Loading your servers…", loading = true)
             } else {
-                val dms = c.sortedDms()
+                val dms by remember(c) { derivedStateOf { c.sortedDms() } }
                 val pinned = c.prefs.pinnedChats
                 val ordered = dms.filter { it.id in pinned }.sortedBy { pinned.indexOf(it.id) } + dms.filter { it.id !in pinned }
                 LazyColumn(
@@ -313,7 +318,7 @@ fun HubHome(c: DiscordClient) {
                                     )
                                     Text("Librecord", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = headerOn, letterSpacing = (-0.5).sp)
                                 }
-                                val mentionCount = c.sortedDms().sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) }
+                                val mentionCount by remember(c) { derivedStateOf { c.dms.sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) } } }
                                 Box {
                                     RoundIconButton({ nav.push("mentions") }, headerOn.copy(alpha = 0.12f), headerOn, "Inbox") {
                                         Icon(Icons2.Bell, contentDescription = "Inbox")
@@ -398,7 +403,7 @@ fun HubHome(c: DiscordClient) {
 /** Your top servers as a row of big cards, ending with a card for every server. */
 @Composable
 private fun ServerCards(c: DiscordClient, nav: Nav) {
-    val servers = cardServers(c)
+    val servers by remember(c) { derivedStateOf { cardServers(c) } }
     val count = servers.size + 1
     val pager = rememberPagerState(pageCount = { count })
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
@@ -490,7 +495,7 @@ private fun ServerCard(c: DiscordClient, nav: Nav, g: Guild) {
 @Composable
 private fun AllServersCard(c: DiscordClient, nav: Nav) {
     val scheme = MaterialTheme.colorScheme
-    val withNew = c.guilds.count { c.guildUnread(it) || c.guildMentions(it) > 0 }
+    val withNew by remember(c) { derivedStateOf { c.guilds.count { c.guildMentions(it) > 0 || c.guildUnread(it) } } }
     Column(
         Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).background(scheme.surfaceContainerHigh)
             .clickable { nav.push("servers") }.padding(18.dp),

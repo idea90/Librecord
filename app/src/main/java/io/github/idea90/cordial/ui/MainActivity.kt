@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -160,7 +161,8 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         runCatching { exportTo.launch(Exporter.fileName(c, id)) }.onFailure { Exporter.pending = null }
     }
     // Your top chats as app shortcuts.
-    val topDms = if (c.ready) c.sortedDms().take(4).map { it.id + it.title } else emptyList()
+    // Read through derivedStateOf, so new messages don't redraw the whole app unless the top 4 change.
+    val topDms by remember(c) { derivedStateOf { if (c.ready) c.sortedDms().take(4).map { it.id + it.title } else emptyList() } }
     LaunchedEffect(topDms) { if (topDms.isNotEmpty()) io.github.idea90.cordial.notify.Shortcuts.update(context, c) }
     LaunchedEffect(pendingChannel, c.ready) {
         val id = pendingChannel ?: return@LaunchedEffect

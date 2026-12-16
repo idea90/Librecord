@@ -15,6 +15,7 @@ class CordialApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        CrashLog.watchMainThread(this)
         runCatching { Notifier.ensureChannels(this) }
         runCatching { io.github.idea90.cordial.notify.Reminders.ensureChannel(this) }
         runCatching { io.github.idea90.cordial.notify.Reminders.scheduleAll(this, client.prefs) }

@@ -266,7 +266,8 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     fun visibleChannels(g: Guild): List<Channel> {
         val myId = me?.id ?: return g.channels
-        return g.channels.filter { it.type == ChannelType.CATEGORY || Permissions.canView(g, it, myId) }
+        val base = Permissions.base(g, myId)
+        return g.channels.filter { it.type == ChannelType.CATEGORY || Permissions.canView(g, it, myId, base) }
     }
 
     fun threadsOf(parent: Channel): List<Channel> {
@@ -335,9 +336,16 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     fun mentions(c: Channel): Int = mentionCounts[c.id] ?: 0
 
-    fun guildUnread(g: Guild): Boolean =
-        !isGuildMuted(g.id) &&
-            visibleChannels(g).any { it.isChattable && it.type != ChannelType.VOICE && !isChannelMuted(it) && isUnread(it) }
+    fun guildUnread(g: Guild): Boolean {
+        if (isGuildMuted(g.id)) return false
+        val myId = me?.id
+        var base: Long? = null
+        // Cheap checks first; work out permissions only for channels that have something new.
+        return g.channels.any { ch ->
+            ch.isChattable && ch.type != ChannelType.VOICE && isUnread(ch) && !isChannelMuted(ch) &&
+                (myId == null || Permissions.canView(g, ch, myId, base ?: Permissions.base(g, myId).also { base = it }))
+        }
+    }
 
     fun guildMentions(g: Guild): Int =
         g.channels.sumOf { mentionCounts[it.id] ?: 0 } + g.threads.sumOf { mentionCounts[it.id] ?: 0 }
