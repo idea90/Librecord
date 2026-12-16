@@ -138,6 +138,12 @@ private fun glassEffect(blurPx: Float, w: Float, h: Float, margin: Float, radius
     return lifted.asComposeRenderEffect()
 }
 
+/** The effect one piece of glass last used, kept while its size stays the same. Not state: it's only read while drawing. */
+private class EffectCache {
+    var key: List<Float>? = null
+    var effect: androidx.compose.ui.graphics.RenderEffect? = null
+}
+
 /**
  * Draws the glass behind this element: the source layer under it, blurred, then [tint] and a
  * thin light edge. With no [state] it draws a solid [fallback] instead.
@@ -152,9 +158,7 @@ fun Modifier.glass(state: GlassState?, shape: Shape, tint: Color, fallback: Colo
     }
     var me by remember { mutableStateOf(Offset.Zero) }
     val blurLayer = rememberGraphicsLayer()
-    val shader = remember {
-        if (bend && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { RuntimeShader(REFRACT) }.getOrNull() else null
-    }
+    val cache = remember { EffectCache() }
     this
         .onGloballyPositioned { me = it.positionInWindow() }
         .drawWithContent {
@@ -172,10 +176,19 @@ fun Modifier.glass(state: GlassState?, shape: Shape, tint: Color, fallback: Colo
                         drawRect(fallback)
                         translate(dx, dy) { drawLayer(src) }
                     }
-                    blurLayer.renderEffect = glassEffect(
+                    val key = listOf(size.width, size.height, m, cornerRadius.toPx(), 22.dp.toPx())
+                    val effect = cache.effect?.takeIf { cache.key == key } ?: glassEffect(
                         blurPx = 22.dp.toPx(), w = size.width, h = size.height, margin = m,
-                        radius = cornerRadius.toPx(), band = 14.dp.toPx(), strength = 10.dp.toPx(), shader = shader,
-                    )
+                        radius = cornerRadius.toPx(), band = 14.dp.toPx(), strength = 10.dp.toPx(),
+                        // A new shader for each new effect: changing the old one's numbers while the
+                        // drawing thread may still use it for the last frame is a race on GPU state.
+                        shader = if (bend && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            runCatching { RuntimeShader(REFRACT) }.getOrNull()
+                        } else null,
+                    ).also { cache.key = key; cache.effect = it }
+                    // Set only when it changes: a new effect every frame made the drawing thread build
+                    // the blur and the bending again on every frame, for every piece of glass.
+                    if (blurLayer.renderEffect !== effect) blurLayer.renderEffect = effect
                     translate(-m, -m) { drawLayer(blurLayer) }
                     drawRect(tint)
                 } else {

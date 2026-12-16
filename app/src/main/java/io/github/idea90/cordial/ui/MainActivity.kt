@@ -266,7 +266,10 @@ private fun CrashScreen(text: String, onContinue: () -> Unit) {
             Modifier.fillMaxSize().padding(pad).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Librecord crashed last time", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (text.startsWith("Froze")) "Librecord froze last time" else "Librecord crashed last time",
+                style = MaterialTheme.typography.headlineSmall,
+            )
             Text(
                 "Copy the report below and send it, so the crash can be fixed.",
                 style = MaterialTheme.typography.bodyMedium,
