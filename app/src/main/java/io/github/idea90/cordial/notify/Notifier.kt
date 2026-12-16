@@ -52,16 +52,48 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
         }
     }
 
-    /** Adds your own reply under the others, without sound. */
-    fun addOwnReply(channelId: String, text: String) {
-        val ch = client.channel(channelId) ?: return
-        val list = lines[channelId] ?: return
-        list.add(Line(text, System.currentTimeMillis(), null))
+    /**
+     * Adds your own reply under the others, without sound, or says it wasn't sent. The notification
+     * must be posted again either way, or Android keeps a spinner on the reply box.
+     */
+    fun addOwnReply(channelId: String, text: String, sent: Boolean) {
+        val ch = client.channel(channelId)
+        if (ch == null) {
+            postPlain(channelId, if (sent) "Reply sent" else "Reply not sent", text)
+            return
+        }
+        // After Android ends the app, the earlier lines are gone; start a new list.
+        val list = lines.getOrPut(channelId) { ArrayList() }
+        list.add(Line(if (sent) text else "Not sent: $text", System.currentTimeMillis(), null))
         post(ch, alert = false)
     }
 
-    fun cancel(channelId: String) {
-        if (lines.remove(channelId) != null) nm.cancel(channelId, ID_MESSAGE)
+    /** A simple notification in place of the channel's, for when the channel isn't loaded. */
+    private fun postPlain(channelId: String, title: String, text: String) {
+        val open = PendingIntent.getActivity(
+            context, channelId.hashCode(),
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_CHANNEL, channelId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CH_QUIET)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(0xFF3B82F6.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        try {
+            nm.notify(channelId, ID_MESSAGE, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Clears a channel's notification. [always] also clears one shown before Android ended the app. */
+    fun cancel(channelId: String, always: Boolean = false) {
+        if (lines.remove(channelId) != null || always) nm.cancel(channelId, ID_MESSAGE)
     }
 
     fun cancelAll() {

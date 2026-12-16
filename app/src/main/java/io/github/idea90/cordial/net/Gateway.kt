@@ -132,6 +132,9 @@ class Gateway(
 
     private fun dropAndRetry(gen: Int, resumable: Boolean) {
         if (gen != generation) return
+        // Take a new number before cancelling: cancel() makes OkHttp call onFailure on the old
+        // socket, which would otherwise run this again and count every drop twice.
+        val next = ++generation
         heartbeat?.cancel()
         socket?.cancel()
         socket = null
@@ -147,7 +150,7 @@ class Gateway(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(wait)
-            if (!stopped && gen == generation) open()
+            if (!stopped && next == generation) open()
         }
     }
 

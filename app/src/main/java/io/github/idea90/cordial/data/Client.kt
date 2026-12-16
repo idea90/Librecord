@@ -138,8 +138,12 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     private var rest: Rest? = null
     private var gateway: Gateway? = null
-    private var lastTypingSent = 0L
-    private var ackJob: Job? = null
+    /** When "typing" was last sent, per channel. */
+    private val lastTypingSent = HashMap<String, Long>()
+    /** One waiting ack per channel, so moving to another channel doesn't cancel this one's. */
+    private val ackJobs = HashMap<String, Job>()
+    /** Unknown channels being looked up (or that failed lately), with the messages waiting on them. */
+    private val channelLookups = HashMap<String, ArrayList<Message>>()
 
     init {
         if (token != null) start()
@@ -199,6 +203,9 @@ class DiscordClient(context: Context, val userAgent: String) {
         guildSettings.clear(); relationships.clear(); presence.clear(); customStatus.clear()
         members.clear(); memberLists.clear(); voiceStates.clear(); extraChannels.clear()
         messageLists.clear(); users.clear(); memberItems.clear(); memberSub.clear()
+        // Lookups asked under the last account would otherwise never be asked again under this one.
+        askedMembers.clear(); pendingMembers.clear(); channelLookups.clear()
+        lastTypingSent.clear()
         openChannelId = null
     }
 
@@ -221,6 +228,19 @@ class DiscordClient(context: Context, val userAgent: String) {
             },
             presence = { presenceJson() },
         ).also { it.connect() }
+    }
+
+    /**
+     * Calls [block] once Discord's READY has arrived (with true), or after [timeoutMs] (with false).
+     * For notification buttons: after Android ends the app, a tap starts it fresh with nothing loaded.
+     */
+    fun whenReady(timeoutMs: Long = 8_000, block: (Boolean) -> Unit) {
+        if (ready) return block(true)
+        scope.launch {
+            val start = System.currentTimeMillis()
+            while (!ready && token != null && System.currentTimeMillis() - start < timeoutMs) delay(100)
+            block(ready)
+        }
     }
 
     /** Runs a Discord API call for a screen. Throws when signed out. */
@@ -567,9 +587,21 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    fun send(channelId: String, text: String, replyTo: Message?, uploads: List<Upload>, stickerIds: List<String> = emptyList()) {
-        val r = rest ?: return
-        val author = me ?: return
+    /** Sends a message. [onResult] hears whether Discord took it, on every path. */
+    fun send(
+        channelId: String,
+        text: String,
+        replyTo: Message?,
+        uploads: List<Upload>,
+        stickerIds: List<String> = emptyList(),
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        val r = rest
+        val author = me
+        if (r == null || author == null) {
+            onResult?.invoke(false)
+            return
+        }
         val nonce = newNonce()
         val list = messagesOf(channelId)
         if (hasNewer[channelId] == true) jumpToPresent(channelId)
@@ -594,10 +626,12 @@ class DiscordClient(context: Context, val userAgent: String) {
                 upsert(sent)
                 readState[channelId] = sent.id
                 bumpLast(channelId, sent.id)
+                onResult?.invoke(true)
             } catch (e: Exception) {
                 val i = list.indexOfFirst { it.nonce == nonce && it.pending }
                 if (i >= 0) list[i] = list[i].copy(pending = false, failed = true)
                 notice = errorText(e, "Message not sent")
+                onResult?.invoke(false)
             }
         }
     }
@@ -688,8 +722,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (!prefs.sendTyping) return
         val r = rest ?: return
         val now = System.currentTimeMillis()
-        if (now - lastTypingSent < 8000) return
-        lastTypingSent = now
+        if (now - (lastTypingSent[channelId] ?: 0L) < 8000) return
+        lastTypingSent[channelId] = now
         scope.launch { runCatching { r.typing(channelId) } }
     }
 
@@ -701,8 +735,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (idCompare(last, readState[channelId]) <= 0) return
         readState[channelId] = last
         val r = rest ?: return
-        ackJob?.cancel()
-        ackJob = scope.launch {
+        ackJobs[channelId]?.cancel()
+        ackJobs[channelId] = scope.launch {
             delay(800)
             runCatching { r.ack(channelId, last) }
         }
@@ -943,14 +977,17 @@ class DiscordClient(context: Context, val userAgent: String) {
                 }
             }
             "GUILD_CREATE" -> {
-                val myId = me?.id
-                val roles = d.optJSONArray("members").mapObjects { m ->
-                    if (m.optJSONObject("user")?.optString("id") == myId || m.optString("user_id") == myId) m else null
-                }.firstOrNull()?.let { rolesOf(it) }
-                val g = Parse.guild(d, roles)
+                val memberArray = d.optJSONArray("members")
+                val g = Parse.guild(d, null)
                 val voice = d.optJSONArray("voice_states").mapObjects { readVoice(it) }
                 scope.launch {
-                    putGuild(g)
+                    // Find your roles here on the main thread: READY sets `me` there, and a server that
+                    // arrives just after READY used to see no `me` yet, get no roles, and count as admin.
+                    val myId = me?.id
+                    val roles = if (myId == null) null else memberArray.mapObjects { m ->
+                        if (m.optJSONObject("user")?.optString("id") == myId || m.optString("user_id") == myId) m else null
+                    }.firstOrNull()?.let { rolesOf(it) }
+                    putGuild(if (roles != null) g.copy(myRoles = roles) else g)
                     voice.forEach { voiceStates["${g.id}:${it.userId}"] = it }
                 }
             }
@@ -1000,14 +1037,12 @@ class DiscordClient(context: Context, val userAgent: String) {
                 }
             }
             "GUILD_MEMBER_UPDATE" -> {
-
-                val myId = me?.id
                 val gid = d.optString("guild_id")
                 val uid = d.optJSONObject("user")?.optString("id") ?: return
                 val info = Parse.member(d)
                 scope.launch {
                     if (info != null) members["$gid:$uid"] = info
-                    if (uid == myId) updateGuild(gid) { it.copy(myRoles = info?.roles ?: it.myRoles) }
+                    if (uid == me?.id) updateGuild(gid) { it.copy(myRoles = info?.roles ?: it.myRoles) }
                 }
             }
             "GUILD_MEMBER_LIST_UPDATE" -> {
@@ -1025,10 +1060,8 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val rid = d.optString("role_id")
                 scope.launch { updateGuild(gid) { g -> g.copy(roles = g.roles.filter { it.id != rid }) } }
             }
-            "CHANNEL_CREATE", "CHANNEL_UPDATE" -> {
-                val c = Parse.channel(d, null, users)
-                scope.launch { putChannel(c) }
-            }
+            // Parsed on the main thread: it reads `users`, which only the main thread may touch.
+            "CHANNEL_CREATE", "CHANNEL_UPDATE" -> scope.launch { putChannel(Parse.channel(d, null, users)) }
             "CHANNEL_DELETE" -> {
                 val id = d.optString("id")
                 val gid = d.str("guild_id")
@@ -1037,10 +1070,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                     else updateGuild(gid) { g -> g.copy(channels = g.channels.filter { it.id != id }) }
                 }
             }
-            "THREAD_CREATE", "THREAD_UPDATE" -> {
-                val c = Parse.channel(d, null, users)
-                scope.launch { putThread(c) }
-            }
+            "THREAD_CREATE", "THREAD_UPDATE" -> scope.launch { putThread(Parse.channel(d, null, users)) }
             "THREAD_DELETE" -> {
                 val id = d.optString("id")
                 val gid = d.optString("guild_id")
@@ -1156,8 +1186,8 @@ class DiscordClient(context: Context, val userAgent: String) {
                 }
             }
             "RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE" -> {
-                val r = Parse.relationship(d, users) ?: return
                 scope.launch {
+                    val r = Parse.relationship(d, users) ?: return@launch
                     users[r.user.id] = r.user
                     val i = relationships.indexOfFirst { it.id == r.id }
                     if (i >= 0) relationships[i] = r.copy(user = r.user) else relationships.add(r)
@@ -1442,16 +1472,32 @@ class DiscordClient(context: Context, val userAgent: String) {
             if (notify && !relationships.any { it.type == 2 && it.id == m.author.id }) onNotify?.invoke(m, ch)
         }
         // A DM we don't know yet: look it up so it shows in the list.
+        // Asked once per channel: a lookup that fails, or a channel whose server isn't loaded, used to
+        // be asked for again on every message, which could run into Discord's rate limit.
         if (ch == null) {
+            // One lookup per channel at a time: messages that come in meanwhile wait for it. A failed
+            // lookup isn't tried again for a minute. Before, every message started its own lookup,
+            // which could run into Discord's rate limit.
+            channelLookups[m.channelId]?.let { it.add(m); return }
             val r = rest ?: return
+            val waiting = arrayListOf(m)
+            channelLookups[m.channelId] = waiting
             scope.launch {
                 runCatching { r.channel(m.channelId) }.onSuccess { o ->
                     val c = Parse.channel(o, null, users)
                     putChannel(c)
-                    if (!mine && c.isDm) {
+                    // A channel whose server isn't loaded isn't kept by putChannel; keep it here.
+                    if (channel(c.id) == null) extraChannels[c.id] = c
+                    channelLookups.remove(m.channelId)
+                    if (c.isDm) for (w in waiting) {
+                        if (w.author.id == me?.id) continue
                         mentionCounts[c.id] = (mentionCounts[c.id] ?: 0) + 1
-                        if (prefs.notifications && notifyLevel(c) == 0) onNotify?.invoke(m, c)
+                        if (prefs.notifications && notifyLevel(c) == 0) onNotify?.invoke(w, c)
                     }
+                }.onFailure {
+                    waiting.clear()
+                    delay(60_000)
+                    channelLookups.remove(m.channelId)
                 }
             }
         }

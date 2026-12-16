@@ -11,6 +11,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.launch
 import io.github.idea90.cordial.CordialApp
 import io.github.idea90.cordial.CrashLog
 import io.github.idea90.cordial.R
@@ -87,15 +88,47 @@ class ActionReceiver : BroadcastReceiver() {
             Notifier.ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()?.trim()
                 if (text.isNullOrEmpty()) return
-                c.send(channelId, text, null, emptyList())
-                app.notifier.addOwnReply(channelId, text)
+                // If Android had ended the app, this tap started it fresh: wait for Discord to be
+                // connected, then show the reply only once Discord has taken it.
+                val finish = keepAlive(c)
+                c.whenReady { _ ->
+                    c.send(channelId, text, null, emptyList(), onResult = { ok ->
+                        try {
+                            app.notifier.addOwnReply(channelId, text, ok)
+                        } finally {
+                            finish()
+                        }
+                    })
+                }
             }
             Notifier.ACTION_READ -> {
-                val ch = c.channel(channelId)
-                if (ch != null) c.markAllRead(listOf(ch))
-                app.notifier.cancel(channelId)
+                val finish = keepAlive(c)
+                c.whenReady { _ ->
+                    try {
+                        val ch = c.channel(channelId)
+                        if (ch != null) c.markAllRead(listOf(ch))
+                        app.notifier.cancel(channelId, always = true)
+                    } finally {
+                        finish()
+                    }
+                }
             }
             Notifier.ACTION_DISMISS -> app.notifier.dismissed(channelId)
         }
+    }
+
+    /**
+     * Keeps this receiver alive while the work above runs, and returns the call that ends it.
+     * Ends on its own after 25 seconds, before Android would stop a slow receiver.
+     */
+    private fun keepAlive(c: io.github.idea90.cordial.data.DiscordClient): () -> Unit {
+        val pending = goAsync()
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finish: () -> Unit = { if (done.compareAndSet(false, true)) pending.finish() }
+        c.scope.launch {
+            kotlinx.coroutines.delay(25_000)
+            finish()
+        }
+        return finish
     }
 }
