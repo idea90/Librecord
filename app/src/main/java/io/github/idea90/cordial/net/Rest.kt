@@ -274,6 +274,10 @@ class Rest(private val token: String, private val userAgent: String) {
         return JSONArray(call { request(path).get().build() })
     }
 
+    /** Discord's GIF topics (Tenor's categories), as {categories: [{name, src}], gifs: [...]}. */
+    suspend fun gifCategories(): JSONObject =
+        JSONObject(call { request("/gifs/trending?provider=tenor&locale=en-US&media_format=mp4").get().build() })
+
     /** Posts in a forum channel, newest activity first. */
     suspend fun forumPosts(channelId: String, offset: Int, archived: Boolean): JSONObject {
         val q = "?archived=$archived&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=$offset"

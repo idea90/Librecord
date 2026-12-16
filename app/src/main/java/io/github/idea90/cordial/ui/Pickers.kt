@@ -3,6 +3,20 @@
 package io.github.idea90.cordial.ui
 
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -90,15 +104,6 @@ object EmojiIndex {
     fun custom(e: GuildEmoji) = PickedEmoji(e.code, "${e.name}:${e.id}", e.name, Cdn.emoji(e.id, e.animated, 64))
 }
 
-private class Recents(context: Context) {
-    private val sp = context.getSharedPreferences("picker", Context.MODE_PRIVATE)
-    fun load(): List<String> = sp.getString("recent", "").orEmpty().split('\n').filter { it.isNotBlank() }
-    fun add(text: String) {
-        val list = (listOf(text) + load().filter { it != text }).take(32)
-        sp.edit().putString("recent", list.joinToString("\n")).apply()
-    }
-}
-
 /**
  * The emoji, GIF and sticker picker. In [reactOnly] mode only emoji show.
  * Custom emoji are the current server's, since others need Nitro.
@@ -115,7 +120,8 @@ fun PickerSheet(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    val recents = remember { Recents(context) }
+    // Ranked once per opening, so the grid doesn't reshuffle under your finger.
+    val mostUsed = remember { EmojiUsage.top(context, 32) }
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     ModalBottomSheet(
@@ -123,7 +129,7 @@ fun PickerSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.fillMaxWidth().height(460.dp)) {
+        Column(Modifier.fillMaxWidth().height(520.dp)) {
             if (!reactOnly) {
                 PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
                     listOf("Emoji", "GIFs", "Stickers").forEachIndexed { i, t ->
@@ -147,8 +153,9 @@ fun PickerSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             )
             when (tab) {
-                0 -> EmojiGrid(c, guildId, query, recents.load()) { e ->
-                    recents.add(e.text)
+                0 -> EmojiGrid(c, guildId, query, mostUsed) { e ->
+                    // Emoji put in a message are counted when it's sent.
+                    if (reactOnly) EmojiUsage.record(context, e.text)
                     onEmoji(e)
                 }
                 1 -> GifGrid(c, query, onGif)
@@ -159,7 +166,7 @@ fun PickerSheet(
 }
 
 @Composable
-private fun EmojiGrid(c: DiscordClient, guildId: String?, query: String, recent: List<String>, onPick: (PickedEmoji) -> Unit) {
+private fun EmojiGrid(c: DiscordClient, guildId: String?, query: String, mostUsed: List<String>, onPick: (PickedEmoji) -> Unit) {
     val customs = c.guild(guildId)?.emojis.orEmpty().map { EmojiIndex.custom(it) }
     val q = query.trim().lowercase().removePrefix(":")
     val sections: List<Pair<String, List<PickedEmoji>>> = if (q.isNotEmpty()) {
@@ -167,9 +174,10 @@ private fun EmojiGrid(c: DiscordClient, guildId: String?, query: String, recent:
         listOf("Results" to hits.take(200))
     } else {
         val known = (customs + EmojiIndex.all.flatMap { it.second }).associateBy { it.text }
-        val rec = recent.mapNotNull { known[it] }
+        // Server emoji from other servers need Nitro, so only ones usable here show.
+        val top = mostUsed.mapNotNull { known[it] }.take(24)
         buildList {
-            if (rec.isNotEmpty()) add("Recent" to rec)
+            if (top.isNotEmpty()) add("Most used" to top)
             if (customs.isNotEmpty()) add((c.guild(guildId)?.name ?: "This server") to customs)
             addAll(EmojiIndex.all)
         }
@@ -207,15 +215,103 @@ private fun EmojiGrid(c: DiscordClient, guildId: String?, query: String, recent:
 
 private data class Gif(val url: String, val preview: String, val ratio: Float)
 
+/** Used when Discord's topic list can't be loaded. */
+private val FallbackGifTopics = listOf(
+    "lol", "happy", "sad", "love", "angry", "wow", "yes", "no", "thank you", "dance", "hug", "confused", "facepalm", "excited", "tired",
+)
+
+/**
+ * GIFs: your saved ones (sorted into your own topics), Trending, and Discord's topics, or a search.
+ * Tap the star on any GIF to save it; hold a GIF to choose its topics.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GifGrid(c: DiscordClient, query: String, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    remember { SavedGifs.load(context) }
+    var mode by remember { mutableStateOf(if (SavedGifs.gifs.isNotEmpty()) "saved" else "trending") }
+    var topic by remember { mutableStateOf<String?>(null) }
+    var categories by remember { mutableStateOf<List<String>>(emptyList()) }
+    var editGif by remember { mutableStateOf<Gif?>(null) }
+    var topicMenu by remember { mutableStateOf<String?>(null) }
+    var newTopic by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        categories = runCatching {
+            val a = c.api { it.gifCategories() }.optJSONArray("categories")
+            (0 until (a?.length() ?: 0)).mapNotNull { i -> a?.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() } }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: FallbackGifTopics
+    }
+    // A topic that was renamed or deleted stops filtering.
+    val activeTopic = topic?.takeIf { it in SavedGifs.topics }
+
+    val searching = query.isNotBlank()
+    Column(Modifier.fillMaxWidth()) {
+        if (!searching) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                item(key = "saved") {
+                    GifChip("Saved" + if (SavedGifs.gifs.isNotEmpty()) " ${SavedGifs.gifs.size}" else "", mode == "saved", Icons2.Star) { mode = "saved" }
+                }
+                item(key = "trending") { GifChip("Trending", mode == "trending") { mode = "trending" } }
+                items(categories, key = { "cat:$it" }) { name ->
+                    GifChip(name.replaceFirstChar { it.uppercase() }, mode == "cat:$name") { mode = "cat:$name" }
+                }
+            }
+            if (mode == "saved") {
+                LazyRow(
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    item(key = "all") { GifChip("All", activeTopic == null, small = true) { topic = null } }
+                    items(SavedGifs.topics.toList(), key = { "t:$it" }) { t ->
+                        val n = SavedGifs.gifs.count { t in it.topics }
+                        GifChip("$t $n", activeTopic == t, small = true, onLongClick = { topicMenu = t }) { topic = t }
+                    }
+                    item(key = "new") { GifChip("New topic", false, Icons.Filled.Add, small = true) { newTopic = true } }
+                }
+            }
+        }
+        val term = when {
+            searching -> query
+            mode == "trending" -> ""
+            mode.startsWith("cat:") -> mode.removePrefix("cat:")
+            else -> null
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (term == null) {
+                val list = SavedGifs.gifs.filter { activeTopic == null || activeTopic in it.topics }.map { Gif(it.url, it.preview, it.ratio) }
+                when {
+                    SavedGifs.gifs.isEmpty() -> CenterNote("Tap the star on any GIF to save it here.")
+                    list.isEmpty() -> CenterNote("No GIFs in $activeTopic yet. Hold a GIF to put it in a topic.")
+                    else -> GifList(list, onPick) { editGif = it }
+                }
+            } else {
+                RemoteGifs(c, term, onPick) { editGif = it }
+            }
+        }
+    }
+
+    editGif?.let { g -> GifTopicsDialog(g, preselect = activeTopic) { editGif = null } }
+    topicMenu?.let { t -> TopicMenuDialog(t) { topicMenu = null } }
+    if (newTopic) {
+        NameDialog("New topic", "", "Create", onClose = { newTopic = false }) { name ->
+            SavedGifs.addTopic(name)?.let { topic = it }
+            newTopic = false
+        }
+    }
+}
+
+@Composable
+private fun RemoteGifs(c: DiscordClient, term: String, onPick: (String) -> Unit, onHold: (Gif) -> Unit) {
     var gifs by remember { mutableStateOf<List<Gif>?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(query) {
+    LaunchedEffect(term) {
         delay(350)
         failed = false
         try {
-            val a = c.api { it.gifs(query) }
+            val a = c.api { it.gifs(term) }
             gifs = (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 val w = o.optInt("width", 1).coerceAtLeast(1)
@@ -232,21 +328,172 @@ private fun GifGrid(c: DiscordClient, query: String, onPick: (String) -> Unit) {
         failed -> CenterNote("Couldn't load GIFs.")
         list == null -> CenterNote("Loading GIFs…", loading = true)
         list.isEmpty() -> CenterNote("No GIFs found.")
-        else -> LazyVerticalStaggeredGrid(
-            columns = StaggeredGridCells.Fixed(2),
-            contentPadding = PaddingValues(8.dp),
-            verticalItemSpacing = 6.dp,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-        ) {
-            items(list, key = { it.url }) { g ->
+        else -> GifList(list, onPick, onHold)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GifList(list: List<Gif>, onPick: (String) -> Unit, onHold: (Gif) -> Unit) {
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(2),
+        contentPadding = PaddingValues(8.dp),
+        verticalItemSpacing = 6.dp,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(list, key = { it.url }) { g ->
+            val saved = SavedGifs.gifs.any { it.url == g.url }
+            Box {
                 AsyncImage(
                     model = g.preview, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(g.ratio.coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { onPick(g.url) },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(g.ratio.coerceIn(0.5f, 2.5f)).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .combinedClickable(onClick = { onPick(g.url) }, onLongClick = { onHold(g) }),
                 )
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(34.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable { SavedGifs.toggle(g.url, g.preview, g.ratio) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (saved) Icons2.Star else Icons2.StarBorder,
+                        contentDescription = if (saved) "Unsave" else "Save",
+                        tint = if (saved) Color(0xFFFFC94A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GifChip(
+    label: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    small: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.height(if (small) 32.dp else 36.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            label,
+            style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Saves a GIF and picks its topics, or unsaves it. */
+@Composable
+private fun GifTopicsDialog(g: Gif, preselect: String?, onClose: () -> Unit) {
+    val saved = SavedGifs.get(g.url)
+    val chosen = remember { mutableStateListOf<String>().apply { if (saved != null) addAll(saved.topics) else if (preselect != null) add(preselect) } }
+    var newName by remember { mutableStateOf("") }
+    fun addNew() {
+        SavedGifs.addTopic(newName)?.let { if (it !in chosen) chosen.add(it) }
+        newName = ""
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (saved != null) "GIF topics" else "Save GIF") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                AsyncImage(
+                    model = g.preview, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)),
+                )
+                Spacer(Modifier.height(8.dp))
+                if (SavedGifs.topics.isEmpty()) {
+                    Text(
+                        "Make topics to sort your GIFs, like Reactions or Memes.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                for (t in SavedGifs.topics) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable { if (t in chosen) chosen.remove(t) else chosen.add(t) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = t in chosen, onCheckedChange = { if (it) chosen.add(t) else chosen.remove(t) })
+                        Text(t)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newName, onValueChange = { newName = it.take(32) },
+                        singleLine = true, label = { Text("New topic") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { addNew() }, enabled = newName.isNotBlank()) { Text("Add") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (newName.isNotBlank()) addNew()
+                SavedGifs.setTopics(g.url, g.preview, g.ratio, chosen.toList())
+                onClose()
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            if (saved != null) {
+                TextButton(onClick = { SavedGifs.remove(g.url); onClose() }) { Text("Unsave", color = MaterialTheme.colorScheme.error) }
+            } else TextButton(onClick = onClose) { Text("Cancel") }
+        },
+    )
+}
+
+/** Rename or delete one of your GIF topics. */
+@Composable
+private fun TopicMenuDialog(topic: String, onClose: () -> Unit) {
+    var name by remember { mutableStateOf(topic) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Topic") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(32) }, singleLine = true, label = { Text("Name") })
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Deleting a topic keeps its GIFs in Saved.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { SavedGifs.renameTopic(topic, name); onClose() }, enabled = name.isNotBlank()) { Text("Rename") } },
+        dismissButton = {
+            TextButton(onClick = { SavedGifs.deleteTopic(topic); onClose() }) { Text("Delete topic", color = MaterialTheme.colorScheme.error) }
+        },
+    )
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, action: String, onClose: () -> Unit, onDone: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it.take(32) }, singleLine = true, label = { Text("Name") }) },
+        confirmButton = { TextButton(onClick = { onDone(name) }, enabled = name.isNotBlank()) { Text(action) } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -319,7 +566,8 @@ fun suggestionsFor(c: DiscordClient, channel: Channel?, text: String): List<Sugg
         }
         else -> {
             val customs = c.guild(gid)?.emojis.orEmpty().map { EmojiIndex.custom(it) }
-            (customs + EmojiIndex.all.flatMap { it.second }).filter { it.name.lowercase().startsWith(q) }.take(8).map { Suggestion.Emo(it) }
+            (customs + EmojiIndex.all.flatMap { it.second }).filter { it.name.lowercase().startsWith(q) }
+                .sortedByDescending { EmojiUsage.rankIfLoaded(it.text) }.take(8).map { Suggestion.Emo(it) }
         }
     }
 }

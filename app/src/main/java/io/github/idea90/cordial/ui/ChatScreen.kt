@@ -601,6 +601,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                             if (body.isNotEmpty() && body != e.content) c.edit(e, body)
                             editing = null
                         } else if (body.isNotEmpty() || uploads.isNotEmpty()) {
+                            EmojiUsage.recordMessage(context, body)
                             c.send(channelId, body, replyTo, uploads.toList())
                             uploads.clear()
                             replyTo = null
@@ -664,6 +665,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                             Modifier.size(44.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                                 .clickable {
                                     actionsFor = null
+                                    EmojiUsage.record(context, e)
                                     c.toggleReaction(m, e)
                                 },
                             contentAlignment = Alignment.Center,
@@ -703,6 +705,16 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     c.notice = if (isSaved) "Removed from saved." else "Saved. Find it under Saved in Chats."
                 }
                 item("Remind me", Icons2.Alarm) { remindFor = m }
+                // Tenor and Giphy GIFs come as embeds; their link works to send again later.
+                m.embeds.firstOrNull { it.type == "gifv" && !it.url.isNullOrBlank() }?.let { e ->
+                    SavedGifs.load(context)
+                    val url = e.url!!
+                    val starred = SavedGifs.isSaved(url)
+                    item(if (starred) "Unsave GIF" else "Save GIF", if (starred) Icons2.Star else Icons2.StarBorder) {
+                        SavedGifs.toggle(url, e.thumbnailUrl ?: e.videoUrl ?: url, 1f)
+                        c.notice = if (starred) "GIF removed from saved." else "GIF saved. Find it under GIFs › Saved."
+                    }
+                }
             }
             if (m.content.isNotEmpty()) {
                 item("Copy text", Icons2.Copy) { clipboard.setText(AnnotatedString(m.content)) }
