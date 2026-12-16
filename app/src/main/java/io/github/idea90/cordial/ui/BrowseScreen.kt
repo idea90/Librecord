@@ -260,6 +260,8 @@ private fun SearchPill(
 @Composable
 private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    var newChat by remember { mutableStateOf(false) }
+    if (newChat) PickFriendsSheet(c) { newChat = false }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val pins = c.prefs.pinnedChats
     val all = c.sortedDms().sortedBy { pins.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
@@ -351,7 +353,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            onClick = { nav.push("friends") },
+            onClick = { newChat = true },
         ) {
             Row(Modifier.fillMaxHeight().padding(start = 16.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons2.Edit, contentDescription = null)

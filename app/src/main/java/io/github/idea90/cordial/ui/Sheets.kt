@@ -135,6 +135,15 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
     var renameDialog by remember { mutableStateOf(false) }
     var leaveDialog by remember { mutableStateOf(false) }
     var muteDialog by remember { mutableStateOf(false) }
+    var nickDialog by remember { mutableStateOf(false) }
+    if (nickDialog) {
+        val myId = c.me?.id
+        TextFieldDialog(
+            "Nickname in ${g.name}", "Nickname", myId?.let { c.member(guildId, it)?.nick }.orEmpty(),
+            note = "Leave it empty to use your display name.", max = 32,
+            onClose = { nickDialog = false },
+        ) { c.setNickname(guildId, it) }
+    }
     if (muteDialog) MuteChoiceDialog("Mute ${g.name}", onClose = { muteDialog = false }) { c.muteGuild(guildId, true, it) }
     AppSheet(onClose) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,6 +152,9 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         }
         SheetItem("Mark as read") { c.markGuildRead(g); onClose() }
         SheetItem("Server info and invite") { nav.serverInfo = guildId; onClose() }
+        if (c.me?.id == g.ownerId || c.visibleChannels(g).firstOrNull()?.let { c.can(it, Permissions.CHANGE_NICKNAME) } != false) {
+            SheetItem("Change nickname", Icons2.Edit) { nickDialog = true }
+        }
         SheetItem("Search messages", Icons.Filled.Search) { nav.place = guildId; nav.push("search/$guildId"); onClose() }
         val firstText = c.visibleChannels(g).filter { it.type == ChannelType.TEXT }.minByOrNull { it.position }
         if (firstText != null) SheetItem("Members", Icons2.People) { nav.push("members/${firstText.id}"); onClose() }
@@ -213,6 +225,28 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
     val nav = LocalNav.current
     val clipboard = LocalClipboardManager.current
     val voice = ch.type == ChannelType.VOICE || ch.type == ChannelType.STAGE
+    // Group chat tools replace this sheet while they're open.
+    var groupTool by remember { mutableStateOf(0) }
+    when (groupTool) {
+        1 -> { GroupMembersSheet(c, ch, onClose); return }
+        2 -> { PickFriendsSheet(c, ch, onClose); return }
+        3 -> { TextFieldDialog("Rename group", "Group name", ch.name, note = "Leave it empty to show everyone's names.", onClose = onClose) { c.renameGroup(ch, it) }; return }
+        4 -> {
+            AlertDialog(
+                onDismissRequest = onClose,
+                title = { Text("Leave ${ch.title}?") },
+                text = { Text("You won't get its messages unless someone adds you back.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onClose()
+                        c.leaveGroup(ch) { nav.stack.removeAll { it == "chat/${ch.id}" } }
+                    }) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+            )
+            return
+        }
+    }
     AppSheet(onClose) {
         Text(
             if (ch.isDm) ch.title else "#" + ch.name,
@@ -228,6 +262,12 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
                 c.prefs.setPinnedChats(if (pinned) pins - ch.id else pins + ch.id)
                 onClose()
             }
+        }
+        if (ch.type == ChannelType.GROUP_DM) {
+            SheetItem("Members", Icons2.People) { groupTool = 1 }
+            SheetItem("Add people", Icons2.Person) { groupTool = 2 }
+            SheetItem("Rename group", Icons2.Edit) { groupTool = 3 }
+            SheetItem("Leave group", color = MaterialTheme.colorScheme.error) { groupTool = 4 }
         }
         val own = c.settingsFor(ch.guildId)?.channels?.get(ch.id)
         val muted = own?.mutedNow == true
@@ -311,6 +351,8 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
     }
     var custom by remember { mutableStateOf(c.prefs.customStatus) }
     var confirmOut by remember { mutableStateOf(false) }
+    var editProfile by remember { mutableStateOf(false) }
+    if (editProfile) { EditProfileSheet(c) { editProfile = false; onClose() }; return }
     AppSheet(onClose) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             AvatarWithStatus(me, c.prefs.status, 52.dp)
@@ -353,6 +395,7 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
         }
         SheetItem("Add an account", Icons.Filled.Add) { c.addingAccount = true; onClose() }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        SheetItem("Edit profile", Icons2.Edit) { editProfile = true }
         SheetItem("Settings", Icons.Filled.Settings) { nav.push("settings"); onClose() }
         SheetItem("Sign out of ${me.displayName}", color = MaterialTheme.colorScheme.error) { confirmOut = true }
     }

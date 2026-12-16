@@ -1056,6 +1056,60 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
+    /** Opens a DM with one person, or starts a group chat with several. */
+    fun openGroup(userIds: List<String>, then: (String) -> Unit) {
+        if (userIds.size == 1) return openDm(userIds[0], then)
+        val r = rest ?: return
+        scope.launch {
+            try {
+                val c = Parse.channel(r.openGroup(userIds), null, users)
+                putChannel(c)
+                then(c.id)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't start the group")
+            }
+        }
+    }
+
+    /** Runs a change to a chat, saying [what] failed if it does. */
+    fun chatAction(what: String, done: () -> Unit = {}, failed: () -> Unit = {}, block: suspend (Rest) -> Unit) {
+        val r = rest ?: return failed()
+        scope.launch {
+            try {
+                block(r)
+                done()
+            } catch (e: Exception) {
+                notice = errorText(e, what)
+                failed()
+            }
+        }
+    }
+
+    fun renameGroup(ch: Channel, name: String) = chatAction("Couldn't rename the group") { r ->
+        putChannel(Parse.channel(r.renameChannel(ch.id, name.trim()), null, users))
+    }
+
+    fun addToGroup(ch: Channel, userId: String) = chatAction("Couldn't add them") { it.addRecipient(ch.id, userId) }
+
+    fun removeFromGroup(ch: Channel, userId: String) = chatAction("Couldn't remove them") { it.removeRecipient(ch.id, userId) }
+
+    fun leaveGroup(ch: Channel, done: () -> Unit) = chatAction("Couldn't leave the group", done = {
+        dms.removeAll { it.id == ch.id }
+        done()
+    }) { it.closeChannel(ch.id) }
+
+    fun setNickname(guildId: String, nick: String) = chatAction("Couldn't change your nickname", done = { notice = "Nickname changed." }) {
+        it.setNickname(guildId, nick.trim())
+    }
+
+    fun saveProfile(displayName: String, bio: String, pronouns: String, failed: () -> Unit, done: () -> Unit) = chatAction("Couldn't save your profile", done = {
+        notice = "Profile saved."
+        done()
+    }, failed = failed) { r ->
+        if (displayName.trim() != (me?.globalName ?: "")) me = Parse.user(r.setDisplayName(displayName.trim())).also { users[it.id] = it }
+        r.setProfile(bio.trim(), pronouns.trim())
+    }
+
     fun addFriend(username: String, done: (Boolean) -> Unit) {
         val r = rest ?: return
         scope.launch {
@@ -1277,6 +1331,19 @@ class DiscordClient(context: Context, val userAgent: String) {
             }
             // Parsed on the main thread: it reads `users`, which only the main thread may touch.
             "CHANNEL_CREATE", "CHANNEL_UPDATE" -> scope.launch { putChannel(Parse.channel(d, null, users)) }
+            "CHANNEL_RECIPIENT_ADD", "CHANNEL_RECIPIENT_REMOVE" -> {
+                val cid = d.optString("channel_id")
+                val u = d.optJSONObject("user")?.let { Parse.user(it) } ?: return
+                val add = type == "CHANNEL_RECIPIENT_ADD"
+                scope.launch {
+                    users[u.id] = u
+                    if (!add && u.id == me?.id) { dms.removeAll { it.id == cid }; return@launch }
+                    val i = dms.indexOfFirst { it.id == cid }
+                    if (i < 0) return@launch
+                    val old = dms[i]
+                    dms[i] = old.copy(recipients = if (add) old.recipients.filter { it.id != u.id } + u else old.recipients.filter { it.id != u.id })
+                }
+            }
             "CHANNEL_DELETE" -> {
                 val id = d.optString("id")
                 val gid = d.str("guild_id")

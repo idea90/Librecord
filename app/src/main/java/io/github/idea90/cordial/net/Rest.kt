@@ -349,6 +349,40 @@ class Rest(private val token: String, private val userAgent: String) {
         request(if (guildId != null) "/guilds/$guildId/application-command-index" else "/channels/$channelId/application-command-index").get().build()
     })
 
+    /** Starts a group chat with [userIds] (a DM when there's one). */
+    suspend fun openGroup(userIds: List<String>): JSONObject = JSONObject(call {
+        request("/users/@me/channels").post(jsonBody(JSONObject().put("recipients", JSONArray(userIds)))).build()
+    })
+
+    suspend fun renameChannel(channelId: String, name: String): JSONObject = JSONObject(call {
+        request("/channels/$channelId").patch(jsonBody(JSONObject().put("name", name.ifBlank { JSONObject.NULL }))).build()
+    })
+
+    suspend fun addRecipient(channelId: String, userId: String) {
+        call { request("/channels/$channelId/recipients/$userId").put(jsonBody(JSONObject())).build() }
+    }
+
+    suspend fun removeRecipient(channelId: String, userId: String) {
+        call { request("/channels/$channelId/recipients/$userId").delete().build() }
+    }
+
+    /** Leaves a group chat, or closes a DM. */
+    suspend fun closeChannel(channelId: String) {
+        call { request("/channels/$channelId?silent=false").delete().build() }
+    }
+
+    suspend fun setNickname(guildId: String, nick: String) {
+        call { request("/guilds/$guildId/members/@me").patch(jsonBody(JSONObject().put("nick", nick.ifBlank { JSONObject.NULL }))).build() }
+    }
+
+    suspend fun setDisplayName(name: String): JSONObject = JSONObject(call {
+        request("/users/@me").patch(jsonBody(JSONObject().put("global_name", name.ifBlank { JSONObject.NULL }))).build()
+    })
+
+    suspend fun setProfile(bio: String, pronouns: String) {
+        call { request("/users/@me/profile").patch(jsonBody(JSONObject().put("bio", bio).put("pronouns", pronouns))).build() }
+    }
+
     suspend fun leaveGuild(guildId: String) {
         call { request("/users/@me/guilds/$guildId").delete(jsonBody(JSONObject().put("lurking", false))).build() }
     }

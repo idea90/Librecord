@@ -10,6 +10,7 @@ object Permissions {
     const val CREATE_INSTANT_INVITE = 1L shl 0
     const val SEND_MESSAGES_IN_THREADS = 1L shl 38
     const val CREATE_PUBLIC_THREADS = 1L shl 35
+    const val CHANGE_NICKNAME = 1L shl 26
     const val CREATE_PRIVATE_THREADS = 1L shl 36
     const val ALL = -1L
 
