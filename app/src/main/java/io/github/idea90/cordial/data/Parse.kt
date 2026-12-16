@@ -250,6 +250,8 @@ object Parse {
                 ?.optJSONObject("user")?.let { u -> u.str("global_name") ?: u.str("username") },
             interactionName = o.optJSONObject("interaction")?.str("name")
                 ?: o.optJSONObject("interaction_metadata")?.str("name"),
+            applicationId = o.str("application_id") ?: o.str("webhook_id")
+                ?: o.optJSONObject("author")?.takeIf { it.optBoolean("bot") }?.str("id"),
 
             components = o.optJSONArray("components").mapObjects { component(it) },
             raw = if (o.optJSONObject("author")?.optBoolean("bot") == true) o.toString().takeIf { it.length <= 60_000 } else null,
@@ -299,8 +301,77 @@ object Parse {
             children = o.optJSONArray("components").mapObjects { component(it) },
             accessory = o.optJSONObject("accessory")?.let { component(it) },
             filename = o.optJSONObject("file")?.str("url")?.substringAfterLast('/')?.substringBefore('?'),
+            customId = o.str("custom_id"),
+            options = o.optJSONArray("options").mapObjects { op ->
+                val e = op.optJSONObject("emoji")
+                SelectOption(op.optString("label"), op.optString("value"), op.str("description"), e?.str("name"), e?.str("id"), op.optBoolean("default"))
+            },
+            minValues = o.optInt("min_values", 1),
+            maxValues = o.optInt("max_values", 1),
+            required = o.optBoolean("required", true),
+            value = o.str("value"),
+            minLength = o.optInt("min_length", 0),
+            maxLength = o.optInt("max_length", 4000),
+            inner = o.optJSONObject("component")?.let { component(it) },
         )
     }
 
     fun messages(a: JSONArray): List<Message> = a.mapObjects { message(it) }
+
+    /** A form from INTERACTION_MODAL_CREATE. */
+    fun modal(d: JSONObject, guildId: String?): BotModal {
+        val fields = ArrayList<ModalField>()
+        val notes = ArrayList<String>()
+        fun field(x: Component, label: String?, description: String?, inLabel: Boolean) {
+            val id = x.customId ?: return
+            if (x.type != 4 && x.type != 3) return
+            fields += ModalField(
+                customId = id, type = x.type, label = label ?: x.label ?: "", description = description,
+                style = x.style, required = x.required, value = x.value, placeholder = x.placeholder,
+                minLength = x.minLength, maxLength = x.maxLength, options = x.options,
+                minValues = x.minValues, maxValues = x.maxValues, inLabel = inLabel,
+            )
+        }
+        for (top in d.optJSONArray("components").mapObjects { component(it) }) {
+            when (top.type) {
+                1 -> top.children.forEach { field(it, null, null, false) }
+                18 -> top.inner?.let { field(it, top.label, top.description, true) }
+                10 -> top.content?.let { notes += it }
+            }
+        }
+        return BotModal(
+            id = d.optString("id"),
+            applicationId = d.optJSONObject("application")?.str("id") ?: d.optString("application_id"),
+            channelId = d.optString("channel_id"),
+            guildId = guildId,
+            title = d.optString("title"),
+            customId = d.optString("custom_id"),
+            fields = fields,
+            notes = notes,
+        )
+    }
+
+    private fun commandOption(o: JSONObject): CommandOption = CommandOption(
+        type = o.optInt("type"),
+        name = o.optString("name"),
+        description = o.optString("description"),
+        required = o.optBoolean("required"),
+        choices = o.optJSONArray("choices").mapObjects { ch -> ch.optString("name") to ch.opt("value").toString() },
+        options = o.optJSONArray("options").mapObjects { commandOption(it) },
+        autocomplete = o.optBoolean("autocomplete"),
+    )
+
+    /** Chat commands from an application-command-index. */
+    fun commands(o: JSONObject): List<SlashCommand> {
+        val apps = o.optJSONArray("applications").mapObjects { a -> a.optString("id") to a.optString("name") }.toMap()
+        return o.optJSONArray("application_commands").mapObjects { c ->
+            if (c.optInt("type", 1) != 1) return@mapObjects null
+            val app = c.optString("application_id")
+            SlashCommand(
+                id = c.optString("id"), appId = app, version = c.optString("version"), name = c.optString("name"),
+                description = c.optString("description"), options = c.optJSONArray("options").mapObjects { commandOption(it) },
+                appName = apps[app], raw = c,
+            )
+        }
+    }
 }

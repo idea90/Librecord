@@ -263,6 +263,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
         nav.invite?.let { code -> InviteSheet(c, code) { nav.invite = null } }
+        c.modal?.let { md -> BotModalSheet(c, md) }
         if (ShareInbox.waiting && c.ready) {
             BackHandler { ShareInbox.clear() }
             SharePicker(c) { id ->

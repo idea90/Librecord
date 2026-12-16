@@ -337,6 +337,18 @@ class Rest(private val token: String, private val userAgent: String) {
         call { request("/channels/$channelId/polls/$messageId/answers/@me").put(jsonBody(body)).build() }
     }
 
+    /** Tells a bot that a button, menu, form or slash command was used. Discord answers with nothing. */
+    suspend fun interact(body: JSONObject) {
+        // Sent as a form with payload_json, the way Discord's own apps send it.
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("payload_json", body.toString()).build()
+        call { request("/interactions").post(form).build() }
+    }
+
+    /** The slash commands you can use in a server (or, with no server, in [channelId]). */
+    suspend fun commandIndex(guildId: String?, channelId: String): JSONObject = JSONObject(call {
+        request(if (guildId != null) "/guilds/$guildId/application-command-index" else "/channels/$channelId/application-command-index").get().build()
+    })
+
     suspend fun leaveGuild(guildId: String) {
         call { request("/users/@me/guilds/$guildId").delete(jsonBody(JSONObject().put("lurking", false))).build() }
     }

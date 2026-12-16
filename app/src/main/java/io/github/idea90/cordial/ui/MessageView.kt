@@ -931,8 +931,8 @@ private fun ComponentView(c: DiscordClient, m: Message, x: Component, onOpenImag
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(top = 6.dp),
         ) { for (b in x.children) ComponentView(c, m, b, onOpenImage) }
-        2 -> ComponentButton(c, x)
-        3, 5, 6, 7, 8 -> ComponentSelect(c, x)
+        2 -> ComponentButton(c, m, x)
+        3, 5, 6, 7, 8 -> ComponentSelect(c, m, x)
         9 -> Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) { for (t in x.children) ComponentView(c, m, t, onOpenImage) }
             x.accessory?.let { a -> Box(Modifier.padding(start = 10.dp)) { ComponentView(c, m, a, onOpenImage) } }
@@ -1017,7 +1017,7 @@ private fun ComponentEmoji(x: Component) {
 }
 
 @Composable
-private fun ComponentButton(c: DiscordClient, x: Component) {
+private fun ComponentButton(c: DiscordClient, m: Message, x: Component) {
     val uri = LocalUriHandler.current
     val scheme = MaterialTheme.colorScheme
     val (bg, fg) = when (x.style) {
@@ -1027,12 +1027,16 @@ private fun ComponentButton(c: DiscordClient, x: Component) {
         else -> scheme.surfaceContainerHighest to scheme.onSurface
     }
     val link = x.style == 5 && x.url != null
+    val busy = x.customId != null && c.interactionBusy(m.id + ":" + x.customId)
     Surface(
         onClick = {
-            // Pressing a bot's button sends an interaction to the bot, so only link buttons act here.
-            if (link) uri.openUri(x.url!!) else c.notice = "Bot buttons can't be pressed in Librecord yet."
+            when {
+                link -> uri.openUri(x.url!!)
+                x.style == 6 -> c.notice = "Buying from apps isn't in Librecord."
+                x.customId != null && !busy -> c.useComponent(m, x)
+            }
         },
-        enabled = !x.disabled,
+        enabled = !x.disabled && !m.pending,
         color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp),
         modifier = Modifier.alpha(if (x.disabled) 0.5f else 1f),
     ) {
@@ -1041,7 +1045,7 @@ private fun ComponentButton(c: DiscordClient, x: Component) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ComponentEmoji(x)
+            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = fg) else ComponentEmoji(x)
             x.label?.let { Text(it, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (link) Text("↗", style = MaterialTheme.typography.labelLarge)
         }
@@ -1049,9 +1053,19 @@ private fun ComponentButton(c: DiscordClient, x: Component) {
 }
 
 @Composable
-private fun ComponentSelect(c: DiscordClient, x: Component) {
+private fun ComponentSelect(c: DiscordClient, m: Message, x: Component) {
+    var open by remember { mutableStateOf(false) }
+    if (open) BotSelectDialog(c, m, x) { open = false }
+    val busy = x.customId != null && c.interactionBusy(m.id + ":" + x.customId)
     Surface(
-        onClick = { c.notice = "Bot menus can't be used in Librecord yet." },
+        onClick = {
+            when {
+                x.disabled || busy || m.pending -> Unit
+                // User, role and channel menus would need their own pickers.
+                x.type != 3 -> c.notice = "This kind of menu isn't in Librecord yet."
+                else -> open = true
+            }
+        },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1062,7 +1076,8 @@ private fun ComponentSelect(c: DiscordClient, x: Component) {
                 x.placeholder ?: "Choose an option", modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

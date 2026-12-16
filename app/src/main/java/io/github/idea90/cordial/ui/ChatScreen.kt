@@ -198,6 +198,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var remindFor by remember { mutableStateOf<Message?>(null) }
     var threadFrom by remember { mutableStateOf<Message?>(null) }
     var forwardFor by remember { mutableStateOf<Message?>(null) }
+    var command by remember { mutableStateOf<io.github.idea90.cordial.data.CommandEntry?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(viewImage != null) {
         if (viewImage != null) io.github.idea90.cordial.CrashLog.mark("image viewer opened")
@@ -567,6 +568,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     },
                 )
             } else {
+                if (editing == null) CommandBar(c, channel, text) { e -> command = e; text = "" }
                 val suggestions = remember(text, channelId) { suggestionsFor(c, channel, text) }
                 SuggestionBar(c, suggestions) { text = applySuggestion(text, it) }
                 Composer(
@@ -747,6 +749,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     }
 
     forwardFor?.let { m -> ForwardSheet(c, m) { forwardFor = null } }
+    command?.let { e -> if (channel != null) CommandSheet(c, channel, e) { command = null } }
 
     threadFrom?.let { m ->
         if (channel != null) CreateThreadDialog(c, channel, m) { threadFrom = null }

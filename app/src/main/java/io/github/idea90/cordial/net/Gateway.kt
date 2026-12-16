@@ -41,7 +41,8 @@ class Gateway(
     private var heartbeat: Job? = null
     private var reconnectJob: Job? = null
     @Volatile private var seq: Long? = null
-    @Volatile private var sessionId: String? = null
+    @Volatile var sessionId: String? = null
+        private set
     @Volatile private var resumeUrl: String? = null
     @Volatile private var acked = true
     @Volatile private var stopped = false

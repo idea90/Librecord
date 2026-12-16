@@ -609,6 +609,106 @@ class DiscordClient(context: Context, val userAgent: String) {
         return t
     }
 
+    // ---- Bots: buttons, menus, forms and slash commands ----
+
+    /** Buttons, menus and commands waiting for the bot, by nonce, with the key of what was used. */
+    val pendingInteractions = mutableStateMapOf<String, String>()
+
+    /** A form a bot asked you to fill in, shown over the chat. */
+    var modal by mutableStateOf<BotModal?>(null)
+
+    fun interactionBusy(key: String): Boolean = pendingInteractions.containsValue(key)
+
+    private fun interaction(type: Int, appId: String, channelId: String, guildId: String?): Pair<String, JSONObject> {
+        val nonce = newNonce()
+        val o = JSONObject().put("type", type).put("nonce", nonce).put("application_id", appId)
+            .put("channel_id", channelId).put("session_id", gateway?.sessionId ?: JSONObject.NULL)
+        guildId?.let { o.put("guild_id", it) }
+        return nonce to o
+    }
+
+    private fun sendInteraction(nonce: String, key: String, body: JSONObject) {
+        val r = rest ?: return
+        pendingInteractions[nonce] = key
+        scope.launch {
+            try {
+                r.interact(body)
+            } catch (e: Exception) {
+                pendingInteractions.remove(nonce)
+                notice = errorText(e, "Couldn't reach the bot")
+                return@launch
+            }
+            // Bots get 3 seconds to answer; Discord says so with INTERACTION_SUCCESS or _FAILURE.
+            delay(10_000)
+            if (pendingInteractions.remove(nonce) != null) notice = "The bot didn't answer."
+        }
+    }
+
+    /** Presses a bot's button, or picks [values] in its menu. */
+    fun useComponent(m: Message, x: Component, values: List<String>? = null) {
+        val app = m.applicationId ?: run { notice = "That button doesn't belong to a bot."; return }
+        val id = x.customId ?: return
+        val (nonce, o) = interaction(3, app, m.channelId, channel(m.channelId)?.guildId ?: m.guildId)
+        o.put("message_flags", m.flags).put("message_id", m.id)
+        val data = JSONObject().put("component_type", x.type).put("custom_id", id)
+        if (values != null) data.put("type", x.type).put("values", JSONArray(values))
+        o.put("data", data)
+        sendInteraction(nonce, m.id + ":" + id, o)
+    }
+
+    /** Sends a bot's form back; [values] by each field's id, one entry for text. */
+    fun submitModal(md: BotModal, values: Map<String, List<String>>) {
+        val (nonce, o) = interaction(5, md.applicationId, md.channelId, md.guildId)
+        val rows = JSONArray()
+        for (f in md.fields) {
+            val inner = JSONObject().put("type", f.type).put("custom_id", f.customId)
+            val v = values[f.customId].orEmpty()
+            if (f.type == 4) inner.put("value", v.firstOrNull().orEmpty()) else inner.put("values", JSONArray(v))
+            rows.put(
+                if (f.inLabel) JSONObject().put("type", 18).put("component", inner)
+                else JSONObject().put("type", 1).put("components", JSONArray().put(inner))
+            )
+        }
+        o.put("data", JSONObject().put("id", md.id).put("custom_id", md.customId).put("components", rows))
+        modal = null
+        sendInteraction(nonce, "modal:" + md.id, o)
+    }
+
+    private val commandCache = HashMap<String, Pair<Long, List<SlashCommand>>>()
+
+    /** The slash commands you can use in [channel], kept for five minutes. */
+    suspend fun slashCommands(channel: Channel): List<SlashCommand> {
+        val key = channel.guildId ?: channel.id
+        commandCache[key]?.let { (at, list) -> if (System.currentTimeMillis() - at < 300_000) return list }
+        val r = rest ?: return emptyList()
+        val list = Parse.commands(r.commandIndex(channel.guildId, channel.id))
+        commandCache[key] = System.currentTimeMillis() to list
+        return list
+    }
+
+    /** Runs a slash command; [values] by option name, as typed. */
+    fun runCommand(channel: Channel, cmd: SlashCommand, path: List<String>, options: List<CommandOption>, values: Map<String, String>) {
+        val (nonce, o) = interaction(2, cmd.appId, channel.id, channel.guildId)
+        var opts = JSONArray()
+        for (op in options) {
+            val raw = values[op.name]?.trim().orEmpty()
+            if (raw.isEmpty()) continue
+            val v: Any = when (op.type) {
+                4 -> raw.toLongOrNull() ?: raw
+                10 -> raw.toDoubleOrNull() ?: raw
+                5 -> raw == "true"
+                else -> raw
+            }
+            opts.put(JSONObject().put("type", op.type).put("name", op.name).put("value", v))
+        }
+        // Subcommands wrap their options: group > subcommand > options.
+        if (path.size >= 2) opts = JSONArray().put(JSONObject().put("type", 1).put("name", path.last()).put("options", opts))
+        if (path.size == 3) opts = JSONArray().put(JSONObject().put("type", 2).put("name", path[1]).put("options", opts))
+        o.put("data", JSONObject().put("version", cmd.version).put("id", cmd.id).put("name", cmd.name).put("type", 1)
+            .put("options", opts).put("application_command", cmd.raw).put("attachments", JSONArray()))
+        sendInteraction(nonce, "cmd:" + channel.id, o)
+    }
+
     /** Forwards [message] to [targetId], then sends [comment] after it when there is one. */
     fun forward(message: Message, targetId: String, comment: String, onResult: (Boolean) -> Unit) {
         val r = rest ?: return onResult(false)
@@ -1060,6 +1160,17 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     private fun handle(type: String, d: JSONObject) {
         when (type) {
+            "INTERACTION_SUCCESS" -> d.str("nonce")?.let { n -> scope.launch { pendingInteractions.remove(n) } }
+            "INTERACTION_FAILURE" -> d.str("nonce")?.let { n ->
+                scope.launch { if (pendingInteractions.remove(n) != null) notice = "The bot didn't answer." }
+            }
+            "INTERACTION_MODAL_CREATE" -> {
+                val md = Parse.modal(d, channel(d.optString("channel_id"))?.guildId)
+                scope.launch {
+                    d.str("nonce")?.let { pendingInteractions.remove(it) }
+                    modal = md
+                }
+            }
             "READY" -> {
                 val parsed = parseReady(d)
                 scope.launch { applyReady(parsed) }

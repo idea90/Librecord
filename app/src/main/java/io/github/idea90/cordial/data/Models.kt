@@ -227,6 +227,8 @@ data class Message(
     /** For a bot's reply to a slash command: who ran it and the command's name. */
     val interactionUser: String? = null,
     val interactionName: String? = null,
+    /** The app behind a bot's message, which its buttons and menus talk to. */
+    val applicationId: String? = null,
     /** The message as Discord sent it, kept for bot messages so it can be copied when it doesn't show right. */
     val raw: String? = null,
 
@@ -289,6 +291,98 @@ data class Component(
     val children: List<Component> = emptyList(),
     val accessory: Component? = null,
     val filename: String? = null,
+    /** What the bot calls this button or menu when it's used. */
+    val customId: String? = null,
+    val options: List<SelectOption> = emptyList(),
+    val minValues: Int = 1,
+    val maxValues: Int = 1,
+    /** Text inputs in a bot's form: 1 one line, 2 a paragraph. */
+    val required: Boolean = true,
+    val value: String? = null,
+    val minLength: Int = 0,
+    val maxLength: Int = 4000,
+    /** A Label component's input, in newer forms. */
+    val inner: Component? = null,
+)
+
+/** A form a bot opened. Only text fields and string menus are filled in here. */
+data class BotModal(
+    val id: String,
+    val applicationId: String,
+    val channelId: String,
+    val guildId: String?,
+    val title: String,
+    val customId: String,
+    val fields: List<ModalField>,
+    /** Parts of the form shown as text, such as a Text Display. */
+    val notes: List<String> = emptyList(),
+)
+
+data class ModalField(
+    val customId: String,
+    /** 4 text input, 3 string menu. */
+    val type: Int,
+    val label: String,
+    val description: String?,
+    /** For text: 1 one line, 2 a paragraph. */
+    val style: Int,
+    val required: Boolean,
+    val value: String?,
+    val placeholder: String?,
+    val minLength: Int,
+    val maxLength: Int,
+    val options: List<SelectOption> = emptyList(),
+    val minValues: Int = 1,
+    val maxValues: Int = 1,
+    /** Newer forms wrap each field in a Label; the answer has to match. */
+    val inLabel: Boolean,
+)
+
+data class SlashCommand(
+    val id: String,
+    val appId: String,
+    val version: String,
+    val name: String,
+    val description: String,
+    val options: List<CommandOption>,
+    val appName: String?,
+    /** The command as Discord sent it; it goes back with every use. */
+    val raw: org.json.JSONObject,
+)
+
+data class CommandOption(
+    /** 1 subcommand, 2 group, 3 text, 4 whole number, 5 yes/no, 6 user, 7 channel, 8 role, 9 user or role, 10 number, 11 file. */
+    val type: Int,
+    val name: String,
+    val description: String,
+    val required: Boolean,
+    /** Name shown, value sent. */
+    val choices: List<Pair<String, String>>,
+    val options: List<CommandOption>,
+    val autocomplete: Boolean,
+)
+
+/** One runnable thing in the slash list: a command, or one of its subcommands. */
+data class CommandEntry(val command: SlashCommand, val path: List<String>, val description: String, val options: List<CommandOption>) {
+    val label: String get() = "/" + path.joinToString(" ")
+}
+
+fun SlashCommand.entries(): List<CommandEntry> {
+    val subs = options.filter { it.type == 1 || it.type == 2 }
+    if (subs.isEmpty()) return listOf(CommandEntry(this, listOf(name), description, options))
+    return subs.flatMap { s ->
+        if (s.type == 1) listOf(CommandEntry(this, listOf(name, s.name), s.description, s.options))
+        else s.options.filter { it.type == 1 }.map { CommandEntry(this, listOf(name, s.name, it.name), it.description, it.options) }
+    }
+}
+
+data class SelectOption(
+    val label: String,
+    val value: String,
+    val description: String? = null,
+    val emoji: String? = null,
+    val emojiId: String? = null,
+    val default: Boolean = false,
 )
 
 data class PollAnswer(val id: Int, val text: String, val emoji: String?, val emojiId: String?, val count: Int, val meVoted: Boolean)
