@@ -93,6 +93,13 @@ class Auth(private val userAgent: String) {
         o?.optString("phone")?.ifBlank { null }
     }
 
+    /** Asks Discord to email a password reset link. Success (with an empty token) means it was sent. */
+    suspend fun forgot(login: String, captchaKey: String? = null, rqtoken: String? = null): LoginResult = guard {
+        loadFingerprint()
+        val (status, text) = post("/auth/forgot", JSONObject().put("login", login), captchaKey, rqtoken)
+        if (status in 200..299) LoginResult.Success("") else read(status, text)
+    }
+
     private suspend fun guard(block: suspend () -> LoginResult): LoginResult = try {
         block()
     } catch (e: java.io.IOException) {
