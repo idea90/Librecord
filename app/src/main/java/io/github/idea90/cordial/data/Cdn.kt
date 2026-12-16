@@ -18,8 +18,9 @@ object Cdn {
         return "$BASE/embed/avatars/$index.png"
     }
 
-    fun guildIcon(g: Guild, size: Int = 96): String? = g.icon?.let {
-        val ext = if (it.startsWith("a_")) "gif" else "png"
+    /** [still] asks for the first frame of an animated icon as a plain picture. */
+    fun guildIcon(g: Guild, size: Int = 96, still: Boolean = false): String? = g.icon?.let {
+        val ext = if (it.startsWith("a_") && !still) "gif" else "png"
         "$BASE/icons/${g.id}/$it.$ext?size=$size"
     }
 

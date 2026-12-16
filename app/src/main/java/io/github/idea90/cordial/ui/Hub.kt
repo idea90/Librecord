@@ -165,18 +165,14 @@ fun rememberTone(c: DiscordClient, guildId: String?): Tone {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val context = LocalContext.current
     val g = c.guild(guildId)
-    val url = g?.let { Cdn.guildIcon(it, 64) }
+    val url = g?.let { Cdn.guildIcon(it, 64, still = true) }
     if (g != null && url != null && hues[g.id] == null) {
         LaunchedEffect(g.id, url) {
             val hue = withContext(Dispatchers.IO) {
                 runCatching {
                     val req = ImageRequest.Builder(context).data(url).size(48).allowHardware(false).build()
                     val d = (context.imageLoader.execute(req) as? SuccessResult)?.drawable ?: return@runCatching null
-                    val bmp = (d as? BitmapDrawable)?.bitmap ?: androidx.core.graphics.drawable.DrawableCompat.wrap(d).let {
-                        val b = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-                        val cv = android.graphics.Canvas(b); it.setBounds(0, 0, 48, 48); it.draw(cv); b
-                    }
-                    dominantHue(bmp)
+                    (d as? BitmapDrawable)?.bitmap?.let { dominantHue(it) }
                 }.getOrNull()
             }
             hues[g.id] = hue ?: fallbackHue(g.id)

@@ -5,7 +5,7 @@ import android.os.Build
 import android.webkit.WebSettings
 import coil.ImageLoader
 import coil.ImageLoaderFactory
-import coil.decode.ImageDecoderDecoder
+import coil.decode.GifDecoder
 import coil.decode.VideoFrameDecoder
 import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.notify.Notifier
@@ -70,7 +70,11 @@ class CordialApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
-            val animated = ImageDecoderDecoder.Factory()
+            // GIFs are played by drawing each frame ourselves on the main thread. Android's own
+            // animated drawable decodes frames for the drawing thread, which then waits on them,
+            // and with many moving server icons on screen that wait could freeze the app.
+            // Animated WebP stickers show their first frame.
+            val animated = GifDecoder.Factory()
             // Returning no decoder makes Coil fall back to its plain one, which shows the first frame.
             add(coil.decode.Decoder.Factory { result, options, loader ->
                 if (animateImages()) animated.create(result, options, loader) else null
