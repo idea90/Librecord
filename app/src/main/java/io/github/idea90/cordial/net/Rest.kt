@@ -287,6 +287,34 @@ class Rest(private val token: String, private val userAgent: String) {
         }.build()
     })
 
+    /**
+     * Starts a thread. With [messageId] it hangs off that message; in a forum, [firstMessage]
+     * is the post's opening message and [tags] its forum tags.
+     */
+    suspend fun createThread(
+        channelId: String,
+        name: String,
+        messageId: String? = null,
+        private: Boolean = false,
+        tags: List<String> = emptyList(),
+        firstMessage: String? = null,
+    ): JSONObject {
+        val body = JSONObject().put("name", name).put("auto_archive_duration", 1440)
+        val path = if (messageId != null) {
+            "/channels/$channelId/messages/$messageId/threads"
+        } else {
+            if (firstMessage != null) {
+                body.put("message", JSONObject().put("content", firstMessage))
+                if (tags.isNotEmpty()) body.put("applied_tags", JSONArray(tags))
+            } else {
+                body.put("type", if (private) 12 else 11)
+                if (private) body.put("invitable", true)
+            }
+            "/channels/$channelId/threads"
+        }
+        return JSONObject(call { request(path).post(jsonBody(body)).build() })
+    }
+
     suspend fun leaveGuild(guildId: String) {
         call { request("/users/@me/guilds/$guildId").delete(jsonBody(JSONObject().put("lurking", false))).build() }
     }

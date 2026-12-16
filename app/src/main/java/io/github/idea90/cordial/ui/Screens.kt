@@ -76,10 +76,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.idea90.cordial.data.Channel
+import io.github.idea90.cordial.data.ChannelType
 import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.data.MemberRow
 import io.github.idea90.cordial.data.Message
 import io.github.idea90.cordial.data.Parse
+import io.github.idea90.cordial.data.Permissions
 import io.github.idea90.cordial.data.Relationship
 import kotlinx.coroutines.launch
 
@@ -453,9 +455,16 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
         }
     }
 
+    var posting by remember { mutableStateOf(false) }
     LaunchedEffect(channelId, archived) { load(true) }
+    if (posting && forum != null) NewPostSheet(c, forum) { posting = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar(forum?.name ?: "Forum", forum?.topic?.replace('\n', ' '), onBack = { nav.back() })
+        BackBar(forum?.name ?: "Forum", forum?.topic?.replace('\n', ' '), onBack = { nav.back() }) {
+            // Media channels need a picture on every post, which this sheet can't add yet.
+            if (forum != null && forum.type == ChannelType.FORUM && c.can(forum, Permissions.SEND_MESSAGES)) {
+                TextButton(onClick = { posting = true }) { Text("New post") }
+            }
+        }
         FlowRow(
             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -502,9 +511,17 @@ fun ThreadsScreen(c: DiscordClient, channelId: String) {
             loading = false
         }
     }
+    var creating by remember { mutableStateOf(false) }
     LaunchedEffect(channelId) { loadOlder() }
+    if (creating && parent != null) CreateThreadDialog(c, parent, null) { creating = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Threads", parent?.let { "#" + it.name }, onBack = { nav.back() })
+        BackBar("Threads", parent?.let { "#" + it.name }, onBack = { nav.back() }) {
+            if (parent != null && !parent.isThread &&
+                (c.can(parent, Permissions.CREATE_PUBLIC_THREADS) || c.can(parent, Permissions.CREATE_PRIVATE_THREADS))
+            ) {
+                TextButton(onClick = { creating = true }) { Text("New thread") }
+            }
+        }
         if (active.isEmpty() && older.isEmpty() && !loading) { CenterNote("No threads in this channel."); return@Column }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (active.isNotEmpty()) {

@@ -587,6 +587,22 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
+    /** Starts a thread or forum post and keeps it, so it can be opened straight away. */
+    suspend fun createThread(
+        parentId: String,
+        name: String,
+        messageId: String? = null,
+        private: Boolean = false,
+        tags: List<String> = emptyList(),
+        firstMessage: String? = null,
+    ): Channel {
+        val r = rest ?: throw IOException("Not signed in")
+        val gid = channel(parentId)?.guildId
+        val t = Parse.channel(r.createThread(parentId, name, messageId, private, tags, firstMessage), gid, users)
+        if (t.guildId != null) putThread(t) else extraChannels[t.id] = t
+        return t
+    }
+
     /** Sends a message. [onResult] hears whether Discord took it, on every path. */
     fun send(
         channelId: String,
