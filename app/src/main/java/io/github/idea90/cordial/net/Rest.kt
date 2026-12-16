@@ -274,6 +274,23 @@ class Rest(private val token: String, private val userAgent: String) {
         return JSONArray(call { request(path).get().build() })
     }
 
+    /** What an invite leads to: the server (or group), its counts and who sent it. */
+    suspend fun invite(code: String): JSONObject = JSONObject(call {
+        request("/invites/" + URLEncoder.encode(code, "UTF-8") + "?with_counts=true&with_expiration=true").get().build()
+    })
+
+    /** Joins the server or group an invite leads to. Discord may ask for a captcha first. */
+    suspend fun joinInvite(code: String, captchaKey: String? = null, rqtoken: String? = null): JSONObject = JSONObject(call {
+        request("/invites/" + URLEncoder.encode(code, "UTF-8")).post(jsonBody(JSONObject())).apply {
+            captchaKey?.let { header("X-Captcha-Key", it) }
+            rqtoken?.let { header("X-Captcha-Rqtoken", it) }
+        }.build()
+    })
+
+    suspend fun leaveGuild(guildId: String) {
+        call { request("/users/@me/guilds/$guildId").delete(jsonBody(JSONObject().put("lurking", false))).build() }
+    }
+
     /** Discord's GIF topics (Tenor's categories), as {categories: [{name, src}], gifs: [...]}. */
     suspend fun gifCategories(): JSONObject =
         JSONObject(call { request("/gifs/trending?provider=tenor&locale=en-US&media_format=mp4").get().build() })

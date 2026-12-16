@@ -26,6 +26,8 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
     var profile by mutableStateOf<Pair<String, String?>?>(null)
     /** A server info sheet. */
     var serverInfo by mutableStateOf<String?>(null)
+    /** An invite being looked at, by its code. */
+    var invite by mutableStateOf<String?>(null)
 
     val top: String? get() = stack.lastOrNull()
 
@@ -80,7 +82,8 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
     fun openProfile(userId: String, guildId: String?) { profile = userId to guildId }
 
     /** Discord message and channel links open inside the app; everything else opens in the browser. */
-    fun openUrl(url: String) {
+    fun openUrl(url: String, fromOutside: Boolean = false) {
+        inviteCode(url)?.let { invite = it; return }
         val u = runCatching { Uri.parse(url) }.getOrNull()
         val host = u?.host?.lowercase().orEmpty()
         val discord = host == "discord.com" || host.endsWith(".discord.com") || host == "discordapp.com" || host.endsWith(".discordapp.com")
@@ -93,6 +96,8 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
             if (message != null) openMessage(channel, message) else openChannel(channel)
             return
         }
+        // A link handed to us by another app would only come straight back here.
+        if (fromOutside) { c.notice = "Librecord can't open that link."; return }
         runCatching { external.openUri(url) }.onFailure { c.notice = "No app can open that link." }
     }
 

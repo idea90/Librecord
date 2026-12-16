@@ -78,11 +78,16 @@ class MainActivity : ComponentActivity() {
         return if (msg != null) "$ch/$msg" else ch
     }
 
+    /** A Discord link opened from another app (an invite, or a message or channel link). */
+    private fun takeLink(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) intent.dataString?.let { LinkInbox.pending = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingChannel = target(intent)
-        if (savedInstanceState == null) ShareInbox.take(intent)
+        if (savedInstanceState == null) { ShareInbox.take(intent); takeLink(intent) }
         CrashLog.watchFrames(this)
         setContent {
             var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
@@ -139,6 +144,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         target(intent)?.let { pendingChannel = it }
         ShareInbox.take(intent)
+        takeLink(intent)
     }
 
     override fun onStart() {
@@ -201,6 +207,13 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         onOpened()
     }
 
+    LaunchedEffect(LinkInbox.pending, c.ready) {
+        val link = LinkInbox.pending ?: return@LaunchedEffect
+        if (!c.ready) return@LaunchedEffect
+        LinkInbox.pending = null
+        nav.openUrl(link, fromOutside = true)
+    }
+
     CompositionLocalProvider(LocalNav provides nav, LocalUriHandler provides nav.uriHandler) {
         val route = nav.top
         if (route != null) BackHandler { nav.back() }
@@ -249,6 +262,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
+        nav.invite?.let { code -> InviteSheet(c, code) { nav.invite = null } }
         if (ShareInbox.waiting && c.ready) {
             BackHandler { ShareInbox.clear() }
             SharePicker(c) { id ->

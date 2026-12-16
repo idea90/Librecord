@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -635,7 +636,9 @@ fun AllServersScreen(c: DiscordClient) {
     var filter by rememberSaveable { mutableStateOf("all") }
     val open = remember { mutableStateMapOf<String, Boolean>() }
     var guildMenu by remember { mutableStateOf<String?>(null) }
+    var joinDialog by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
+    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }) { code -> joinDialog = false; nav.invite = code }
 
     val entries = c.railEntries()
     val all = c.guilds
@@ -654,7 +657,11 @@ fun AllServersScreen(c: DiscordClient) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                Text("All servers", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp))
+                Text("All servers", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp).weight(1f))
+                androidx.compose.material3.FilledTonalButton(onClick = { joinDialog = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Join", modifier = Modifier.padding(start = 6.dp))
+                }
             }
             Row(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp))

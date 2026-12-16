@@ -746,7 +746,7 @@ private fun ErrorLine(error: String?) {
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
-private fun CaptchaDialog(
+internal fun CaptchaDialog(
     siteKey: String,
     rqdata: String?,
     userAgent: String,

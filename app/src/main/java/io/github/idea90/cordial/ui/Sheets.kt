@@ -133,6 +133,7 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
     val folder = c.prefs.folders.firstOrNull { guildId in it.guildIds }
     var folderDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
+    var leaveDialog by remember { mutableStateOf(false) }
     AppSheet(onClose) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconOrInitials(Cdn.guildIcon(g), g.name, 44.dp, RoundedCornerShape(14.dp))
@@ -153,6 +154,15 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         if (folder != null) {
             SheetItem("Rename folder \"${folder.name.ifBlank { "Folder" }}\"") { renameDialog = true }
             SheetItem("Take out of folder") { c.removeFromFolder(guildId); onClose() }
+        }
+        SheetItem("Leave server", color = MaterialTheme.colorScheme.error) { leaveDialog = true }
+    }
+    if (leaveDialog) {
+        LeaveServerDialog(c, guildId, onClose = { leaveDialog = false }) {
+            onClose()
+            if (nav.place == guildId) nav.place = "@me"
+            if (nav.lastGuild == guildId) nav.lastGuild = null
+            nav.stack.removeAll { it == "server/$guildId" }
         }
     }
     if (folderDialog) {

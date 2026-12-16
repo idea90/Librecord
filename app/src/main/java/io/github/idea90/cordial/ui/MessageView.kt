@@ -280,6 +280,7 @@ fun MessageItem(
                     for (a in m.attachments) AttachmentView(c, a, m.flags and 8192 != 0, onOpenImage)
                     for (st in m.stickers) StickerView(st)
                     if (c.prefs.showEmbeds) for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
+                    for (code in remember(m.content) { inviteCodes(m.content) }) InviteCard(c, code)
                     if (m.components.isNotEmpty()) ComponentsView(c, m, m.components, onOpenImage)
                     m.forward?.let { f -> ForwardView(c, m, f, onOpenImage) }
                     m.poll?.let { PollView(c, it) }
