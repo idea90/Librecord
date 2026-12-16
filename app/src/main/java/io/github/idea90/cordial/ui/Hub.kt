@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -289,18 +291,16 @@ private fun RoundIconButton(onClick: () -> Unit, container: Color, content: Colo
 
 // ---------------------------------------------------------------- Home
 
-/** The home screen: your top servers as big cards, friends online and your messages. */
+/** The home screen, in the sign-in pages' style: a blue header with shapes, your servers, friends and messages. */
 @Composable
 fun HubHome(c: DiscordClient) {
     val nav = LocalNav.current
     var accountSheet by remember { mutableStateOf(false) }
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
+    var newChat by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val headerBg = if (dark) Color(0xFF16233D) else scheme.primaryContainer
-    val headerOn = if (dark) Color(0xFFEAF1FF) else scheme.onPrimaryContainer
 
-    Surface(Modifier.fillMaxSize(), color = scheme.surface) {
+    Surface(Modifier.fillMaxSize(), color = scheme.background) {
         Box(Modifier.fillMaxSize()) {
             if (!c.ready) {
                 CenterNote("Loading your servers…", loading = true)
@@ -312,49 +312,13 @@ fun HubHome(c: DiscordClient) {
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 112.dp + with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }),
                 ) {
-                    item(key = "header") {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp))
-                                .background(headerBg)
-                                .statusBarsPadding()
-                                .padding(bottom = 14.dp),
-                        ) {
-                            if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
-                            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        greeting() + (c.me?.let { ", " + it.displayName } ?: ""),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = headerOn.copy(alpha = 0.74f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text("Librecord", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = headerOn, letterSpacing = (-0.5).sp, lineHeight = 32.sp)
-                                }
-                                val mentionCount by remember(c) { derivedStateOf { c.dms.sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) } } }
-                                Box {
-                                    RoundIconButton({ nav.push("mentions") }, headerOn.copy(alpha = 0.12f), headerOn, "Inbox") {
-                                        Icon(Icons2.Bell, contentDescription = "Inbox")
-                                    }
-                                    CountBadge(mentionCount, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                val me = c.me
-                                Box(Modifier.size(48.dp).clip(CircleShape).clickable { accountSheet = true }, contentAlignment = Alignment.Center) {
-                                    if (me != null) Avatar(me, 48.dp) else Icon(Icons2.Person, contentDescription = "You", tint = headerOn)
-                                }
-                            }
-                        }
-                    }
+                    item(key = "header") { HubHeader(c, nav, onAccount = { accountSheet = true }) }
+                    item(key = "cardsTitle") { HubSection("Your servers", action = "All") { nav.push("servers") } }
                     item(key = "cards") { ServerCards(c, nav) }
-                    item(key = "friends") { FriendsRow(c, nav) }
+                    item(key = "friends") { FriendsCard(c, nav) }
                     item(key = "msgTitle") {
-                        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            val unread = dms.count { c.isUnread(it) && !c.isChannelMuted(it) }
-                            if (unread > 0) Text("$unread unread", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                        }
+                        val unread = dms.count { c.isUnread(it) && !c.isChannelMuted(it) }
+                        HubSection("Messages", note = if (unread > 0) "$unread unread" else null)
                     }
                     if (ordered.isEmpty()) item(key = "noDms") {
                         Text("No messages yet.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
@@ -363,12 +327,12 @@ fun HubHome(c: DiscordClient) {
                         val first = i == 0
                         val last = i == ordered.lastIndex
                         val shape = RoundedCornerShape(
-                            topStart = if (first) 28.dp else 6.dp, topEnd = if (first) 28.dp else 6.dp,
-                            bottomStart = if (last) 28.dp else 6.dp, bottomEnd = if (last) 28.dp else 6.dp,
+                            topStart = if (first) 28.dp else 8.dp, topEnd = if (first) 28.dp else 8.dp,
+                            bottomStart = if (last) 28.dp else 8.dp, bottomEnd = if (last) 28.dp else 8.dp,
                         )
                         Box(
-                            Modifier.padding(horizontal = 12.dp).padding(bottom = 3.dp)
-                                .clip(shape).background(scheme.surfaceContainerLow),
+                            Modifier.padding(horizontal = 16.dp).padding(bottom = 3.dp)
+                                .clip(shape).background(scheme.surfaceContainer),
                         ) {
                             DmRow(c, ch, onClick = { nav.openChannel(ch.id) }, onLongClick = { channelMenu = ch })
                         }
@@ -382,27 +346,27 @@ fun HubHome(c: DiscordClient) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FloatingSurface(
-                    Modifier.weight(1f).height(56.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    Modifier.weight(1f).height(60.dp),
+                    shape = CircleShape,
                     onClick = { nav.push("jump") },
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = scheme.primary)
                         Text(
                             "Search or jump to…",
                             color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge,
+                            fontSize = 16.sp,
                             modifier = Modifier.padding(start = 12.dp),
                         )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Box(
-                    Modifier.size(56.dp)
+                    Modifier.size(60.dp)
                         .shadow(8.dp, CircleShape, clip = false)
                         .clip(Shapes2.Cookie)
                         .background(scheme.primary)
-                        .clickable { nav.push("friends") },
+                        .clickable { newChat = true },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons2.Edit, contentDescription = "New message", tint = scheme.onPrimary) }
             }
@@ -410,6 +374,117 @@ fun HubHome(c: DiscordClient) {
     }
     channelMenu?.let { ch -> ChannelMenuSheet(c, ch) { channelMenu = null } }
     if (accountSheet) AccountSheet(c) { accountSheet = false }
+    if (newChat) PickFriendsSheet(c) { newChat = false }
+}
+
+/** The deep blue header: logo, inbox and you, a big greeting and four shortcuts. */
+@Composable
+private fun HubHeader(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
+    val me = c.me
+    val mentions by remember(c) { derivedStateOf { c.dms.sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) } } }
+    val unreadChats by remember(c) { derivedStateOf { c.dms.count { c.isUnread(it) && !c.isChannelMuted(it) } } }
+    val online = c.friends().count { c.presence[it.user.id].let { s -> s != null && s != "offline" && s != "invisible" } }
+    val requests = c.relationships.count { it.type == 3 }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)).background(Hdr)) {
+        Blob(Shapes2.Cookie, 230.dp, Color(0xFF1D3A70), 0.9f, Modifier.align(Alignment.TopEnd).offset(x = 80.dp, y = (-50).dp))
+        Blob(Shapes2.Clover, 160.dp, Color(0xFF22457F), 0.7f, Modifier.align(Alignment.BottomStart).offset(x = (-60).dp, y = 50.dp))
+        Blob(Shapes2.Sunny, 64.dp, Color(0xFF2A4F93), 0.9f, Modifier.align(Alignment.CenterEnd).offset(x = (-22).dp, y = (-6).dp))
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = 24.dp)) {
+            if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
+            Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    DuetLogo(44.dp)
+                    Text(
+                        "Librecord", color = HOn, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    )
+                    Box {
+                        RoundIconButton({ nav.push("mentions") }, HOn.copy(alpha = 0.12f), HOn, "Inbox") {
+                            Icon(Icons2.Bell, contentDescription = "Inbox")
+                        }
+                        CountBadge(mentions, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(HOn.copy(alpha = 0.12f)).clickable(onClick = onAccount),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (me != null) Avatar(me, 42.dp) else Icon(Icons2.Person, contentDescription = "You", tint = HOn)
+                    }
+                }
+                Text(greeting() + ",", color = HMu, fontSize = 16.sp, modifier = Modifier.padding(top = 30.dp))
+                Text(
+                    me?.displayName ?: "there",
+                    color = HOn, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    when {
+                        mentions > 0 && unreadChats > 0 -> "${plural(mentions, "mention")} and ${plural(unreadChats, "unread chat")} are waiting."
+                        mentions > 0 -> "${plural(mentions, "mention")} waiting for you."
+                        unreadChats > 0 -> "${plural(unreadChats, "unread chat")} waiting for you."
+                        requests > 0 -> "${plural(requests, "friend request")} waiting for you."
+                        else -> "You're all caught up."
+                    },
+                    color = HMu, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 22.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HubTile("Mentions", mentions.takeIf { it > 0 }?.toString(), Shapes2.Sunny, Color(0xFF6A2A40), Icons2.At, Modifier.weight(1f)) { nav.push("mentions") }
+                HubTile("Friends", if (requests > 0) "+$requests" else online.toString(), Shapes2.Clover, Color(0xFF1F5A53), Icons2.People, Modifier.weight(1f)) { nav.push("friends") }
+                HubTile("Servers", c.guilds.size.toString(), Shapes2.Cookie, Color(0xFF2A4F93), Icons2.Grid, Modifier.weight(1f)) { nav.push("servers") }
+                HubTile("Saved", c.prefs.saved.size.takeIf { it > 0 }?.toString(), Shapes2.Squircle, Color(0xFF6B4F1D), Icons2.Bookmark, Modifier.weight(1f)) { nav.push("saved") }
+            }
+        }
+    }
+}
+
+private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+/** A shortcut in the header: a coloured shape, a count and a name. */
+@Composable
+private fun HubTile(label: String, count: String?, shape: Shape, color: Color, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(24.dp)).background(HOn.copy(alpha = 0.08f)).clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            ShapeBadge(shape, color, icon, 44.dp, 20.dp)
+            if (count != null) Text(
+                count,
+                color = Hdr, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp)
+                    .defaultMinSize(minWidth = 20.dp).clip(CircleShape).background(HOn).padding(horizontal = 5.dp, vertical = 1.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        Text(label, color = HOn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** A section title in the sign-in pages' bold style, with an optional note or button. */
+@Composable
+private fun HubSection(title: String, note: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 26.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp, modifier = Modifier.weight(1f))
+        if (note != null) Text(note, color = scheme.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
+        if (action != null && onAction != null) {
+            Text(
+                action,
+                color = scheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).clickable(onClick = onAction)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
 }
 
 /** Your top servers as a row of big cards, ending with a card for every server. */
@@ -418,21 +493,21 @@ private fun ServerCards(c: DiscordClient, nav: Nav) {
     val servers by remember(c) { derivedStateOf { cardServers(c) } }
     val count = servers.size + 1
     val pager = rememberPagerState(pageCount = { count })
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         HorizontalPager(
             state = pager,
-            pageSize = PageSize.Fixed(284.dp),
+            pageSize = PageSize.Fixed(292.dp),
             pageSpacing = 12.dp,
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            modifier = Modifier.fillMaxWidth().height(224.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().height(236.dp),
         ) { page ->
             if (page < servers.size) ServerCard(c, nav, servers[page]) else AllServersCard(c, nav)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
             repeat(count) { i ->
                 val on = i == pager.currentPage
                 Box(
-                    Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 18.dp else 6.dp)
+                    Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (on) 20.dp else 6.dp)
                         .clip(CircleShape)
                         .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                 )
@@ -451,54 +526,59 @@ private fun ServerCard(c: DiscordClient, nav: Nav, g: Guild) {
         mentions.takeIf { it > 0 }?.let { if (it == 1) "1 mention" else "$it mentions" },
     ).joinToString(" · ")
     val pinned = g.id in c.prefs.pinnedServers
-    Column(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).background(tone.card)
-            .combinedClickable(onClick = { nav.push("server/${g.id}") }, onLongClick = { pinToggle(c, g) })
-            .padding(16.dp),
+    val shape = Shapes2.forId(g.id)
+    Box(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(36.dp)).background(tone.card)
+            .combinedClickable(onClick = { nav.push("server/${g.id}") }, onLongClick = { pinToggle(c, g) }),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconOrInitials(Cdn.guildIcon(g), g.name, 44.dp, Shapes2.forId(g.id))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(g.name, color = tone.on, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub.isNotEmpty()) Text(sub, color = tone.onMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        // The same soft shapes as the sign-in header, in the server's own colour.
+        Blob(shape, 170.dp, tone.container, 0.55f, Modifier.align(Alignment.TopEnd).offset(x = 60.dp, y = (-56).dp))
+        Blob(Shapes2.Sunny, 56.dp, tone.on, 0.06f, Modifier.align(Alignment.BottomEnd).offset(x = (-14).dp, y = (-12).dp))
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconOrInitials(Cdn.guildIcon(g), g.name, 52.dp, shape)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(g.name, color = tone.on, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sub.isNotEmpty()) Text(sub, color = tone.onMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+                if (pinned) Icon(Icons2.Pin, contentDescription = "Pinned", tint = tone.onMuted, modifier = Modifier.size(16.dp))
             }
-            if (pinned) Icon(Icons2.Pin, contentDescription = "Pinned", tint = tone.onMuted, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.height(10.dp))
-        val chans = topChannels(c, g, nav.lastChannel[g.id])
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (ch in chans) {
-                val m = c.mentions(ch)
-                val unread = c.isUnread(ch) && !c.isChannelMuted(ch)
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tone.on.copy(alpha = 0.08f))
-                        .clickable { nav.openChannel(ch.id) }.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("#", color = tone.onMuted, fontWeight = FontWeight.Bold)
-                    Text(
-                        ch.name, color = if (unread || m > 0) tone.on else tone.onMuted,
-                        fontWeight = if (unread || m > 0) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 6.dp),
-                    )
-                    when {
-                        m > 0 -> CountBadge(m)
-                        unread -> Box(Modifier.size(8.dp).clip(CircleShape).background(tone.on))
+            Spacer(Modifier.height(12.dp))
+            val chans = topChannels(c, g, nav.lastChannel[g.id])
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (ch in chans) {
+                    val m = c.mentions(ch)
+                    val unread = c.isUnread(ch) && !c.isChannelMuted(ch)
+                    Row(
+                        Modifier.fillMaxWidth().clip(CircleShape).background(tone.on.copy(alpha = 0.09f))
+                            .clickable { nav.openChannel(ch.id) }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("#", color = tone.onMuted, fontWeight = FontWeight.Bold)
+                        Text(
+                            ch.name, color = if (unread || m > 0) tone.on else tone.onMuted,
+                            fontWeight = if (unread || m > 0) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        )
+                        when {
+                            m > 0 -> CountBadge(m)
+                            unread -> Box(Modifier.size(8.dp).clip(CircleShape).background(tone.on))
+                        }
                     }
                 }
             }
-        }
-        val voice = g.channels.filter { it.type == ChannelType.VOICE || it.type == ChannelType.STAGE }
-            .map { it to c.voiceIn(it.id).size }.filter { it.second > 0 }.maxByOrNull { it.second }
-        if (voice != null) {
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons2.Mic, contentDescription = null, tint = tone.onMuted, modifier = Modifier.size(16.dp))
-                Text(
-                    "${voice.first.name} · ${voice.second} talking",
-                    color = tone.onMuted, style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
-                )
+            val voice = g.channels.filter { it.type == ChannelType.VOICE || it.type == ChannelType.STAGE }
+                .map { it to c.voiceIn(it.id).size }.filter { it.second > 0 }.maxByOrNull { it.second }
+            if (voice != null) {
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons2.Mic, contentDescription = null, tint = tone.onMuted, modifier = Modifier.size(16.dp))
+                    Text(
+                        "${voice.first.name} · ${voice.second} talking",
+                        color = tone.onMuted, style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
             }
         }
     }
@@ -506,76 +586,82 @@ private fun ServerCard(c: DiscordClient, nav: Nav, g: Guild) {
 
 @Composable
 private fun AllServersCard(c: DiscordClient, nav: Nav) {
-    val scheme = MaterialTheme.colorScheme
     val withNew by remember(c) { derivedStateOf { c.guilds.count { c.guildMentions(it) > 0 || c.guildUnread(it) } } }
-    Column(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).background(scheme.surfaceContainerHigh)
-            .clickable { nav.push("servers") }.padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(Shapes2.Squircle).background(scheme.primary), contentAlignment = Alignment.Center) {
-                Icon(Icons2.Grid, contentDescription = null, tint = scheme.onPrimary)
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(36.dp)).background(Hdr).clickable { nav.push("servers") }) {
+        Blob(Shapes2.Cookie, 170.dp, Color(0xFF1D3A70), 0.9f, Modifier.align(Alignment.TopEnd).offset(x = 60.dp, y = (-56).dp))
+        Blob(Shapes2.Clover, 110.dp, Color(0xFF22457F), 0.7f, Modifier.align(Alignment.BottomStart).offset(x = (-40).dp, y = 40.dp))
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapeBadge(Shapes2.Squircle, Color(0xFF2A4F93), Icons2.Grid, 52.dp, 24.dp)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text("All servers", color = HOn, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        "${c.guilds.size} servers" + if (withNew > 0) " · $withNew with news" else "",
+                        color = HMu, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    )
+                }
             }
-            Column(Modifier.padding(start = 12.dp)) {
-                Text("All servers", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "${c.guilds.size} servers" + if (withNew > 0) " · $withNew with new messages" else "",
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
-                )
+            Spacer(Modifier.weight(1f))
+            val icons = c.guilds.take(8)
+            for (row in icons.chunked(4)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (g in row) IconOrInitials(Cdn.guildIcon(g, 64), g.name, 40.dp, Shapes2.forId(g.id))
+                }
             }
+            Spacer(Modifier.weight(1f))
+            Text("Search, folders and every server →", color = HOn, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.weight(1f))
-        val icons = c.guilds.take(8)
-        for (row in icons.chunked(4)) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (g in row) IconOrInitials(Cdn.guildIcon(g, 64), g.name, 38.dp, Shapes2.forId(g.id))
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Text("Search, folders and every server", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     }
 }
 
-/** Friends who are online, as a row of avatars. */
+/** Friends who are online, in a rounded card like the sign-in pages' tiles. */
 @Composable
-private fun FriendsRow(c: DiscordClient, nav: Nav) {
+private fun FriendsCard(c: DiscordClient, nav: Nav) {
+    val scheme = MaterialTheme.colorScheme
     val online = c.friends().filter { c.presence[it.user.id].let { s -> s != null && s != "offline" && s != "invisible" } }
     val requests = c.relationships.count { it.type == 3 }
-    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Friends", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(
-                listOfNotNull(
-                    "${online.size} online",
-                    requests.takeIf { it > 0 }?.let { if (it == 1) "1 request" else "$it requests" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { nav.push("friends") },
-            )
-        }
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+    HubSection(
+        "Friends",
+        note = listOfNotNull(
+            "${online.size} online",
+            requests.takeIf { it > 0 }?.let { if (it == 1) "1 request" else "$it requests" },
+        ).joinToString(" · "),
+        action = "See all",
+    ) { nav.push("friends") }
+    Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainer)) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             item(key = "all") {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(58.dp).clickable { nav.push("friends") }) {
-                    Box(Modifier.size(52.dp).clip(Shapes2.Clover).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                        Icon(Icons2.People, contentDescription = null)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(60.dp).clickable { nav.push("friends") }) {
+                    Box(Modifier.size(54.dp).clip(Shapes2.Clover).background(Color(0xFF1F5A53)), contentAlignment = Alignment.Center) {
+                        Icon(Icons2.People, contentDescription = null, tint = HOn)
                     }
-                    Text("All", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                    Text(if (requests > 0) "Requests" else "All", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                 }
+            }
+            if (online.isEmpty()) item(key = "none") {
+                Text(
+                    "No friends online right now.",
+                    color = scheme.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp),
+                )
             }
             items(online, key = { it.user.id }) { r ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(58.dp).combinedClickable(
+                    modifier = Modifier.width(60.dp).combinedClickable(
                         onClick = { c.openDm(r.user.id) { nav.openChannel(it) } },
                         onLongClick = { nav.openProfile(r.user.id, null) },
                     ),
                 ) {
                     Box {
-                        IconOrInitials(Cdn.avatar(r.user, 128), r.user.displayName, 52.dp, Shapes2.forId(r.user.id))
+                        IconOrInitials(Cdn.avatar(r.user, 128), r.user.displayName, 54.dp, Shapes2.forId(r.user.id))
                         Box(
-                            Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surface).padding(3.dp).clip(CircleShape)
+                            Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape)
+                                .background(scheme.surfaceContainer).padding(3.dp).clip(CircleShape)
                                 .background(statusColor(c.presence[r.user.id])),
                         )
                     }
@@ -586,6 +672,7 @@ private fun FriendsRow(c: DiscordClient, nav: Nav) {
                 }
             }
         }
+    }
     }
 }
 

@@ -105,9 +105,9 @@ private enum class MfaKind(val api: String) { TOTP("totp"), SMS("sms"), BACKUP("
 private enum class Page { Welcome, Login, Qr, Signup }
 
 // The deep blue of the Duet logo, used for every sign-in header.
-private val Hdr = Color(0xFF16233D)
-private val HOn = Color(0xFFEAF1FF)
-private val HMu = Color(0xFFB9C6E0)
+internal val Hdr = Color(0xFF16233D)
+internal val HOn = Color(0xFFEAF1FF)
+internal val HMu = Color(0xFFB9C6E0)
 
 /**
  * Librecord's own sign-in: a welcome page, email or phone and password, a QR code to scan with
@@ -574,19 +574,19 @@ private fun AuthHeader(
 }
 
 @Composable
-private fun Blob(shape: Shape, size: Dp, color: Color, alpha: Float, modifier: Modifier) {
+internal fun Blob(shape: Shape, size: Dp, color: Color, alpha: Float, modifier: Modifier) {
     Box(modifier.size(size).alpha(alpha).clip(shape).background(color))
 }
 
 @Composable
-private fun DuetLogo(size: Dp) {
+internal fun DuetLogo(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Hdr), contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(size * 1.5f))
     }
 }
 
 @Composable
-private fun ShapeBadge(shape: Shape, color: Color, icon: ImageVector, size: Dp, iconSize: Dp, tint: Color = HOn) {
+internal fun ShapeBadge(shape: Shape, color: Color, icon: ImageVector, size: Dp, iconSize: Dp, tint: Color = HOn) {
     Box(Modifier.size(size).clip(shape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
     }
