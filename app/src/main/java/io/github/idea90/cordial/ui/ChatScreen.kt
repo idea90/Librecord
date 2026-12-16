@@ -198,6 +198,22 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     DisposableEffect(channelId) {
         onDispose { if (latestEditing == null) c.prefs.setDraft(channelId, latestText) }
     }
+    // Text and files another app shared, once you picked this chat for them.
+    LaunchedEffect(channelId, ShareInbox.target) {
+        if (ShareInbox.target != channelId) return@LaunchedEffect
+        val shared = ShareInbox.text
+        val uris = ShareInbox.uris
+        ShareInbox.clear()
+        if (!shared.isNullOrBlank()) text = if (text.isBlank()) shared else text.trimEnd() + "\n" + shared
+        for (uri in uris) {
+            val up = withContext(Dispatchers.IO) { readUpload(context, uri) }
+            when {
+                up == null -> c.notice = "Couldn't read a shared file."
+                up.bytes.size > MAX_UPLOAD -> c.notice = "${up.name} is over 10 MB, Discord's limit."
+                else -> uploads.add(up)
+            }
+        }
+    }
     // Where you stopped reading when you opened the channel, for the "New" line.
     val unreadFrom = remember(channelId) { c.channel(channelId)?.let { if (c.isUnread(it)) c.readState[channelId] else null } }
 

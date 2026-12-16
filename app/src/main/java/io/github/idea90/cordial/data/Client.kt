@@ -302,6 +302,19 @@ class DiscordClient(context: Context, val userAgent: String) {
         return c.parentId?.let { s.channels[it]?.muted } == true
     }
 
+    private var keywordCache: Pair<List<String>, Regex?> = emptyList<String>() to null
+
+    /** True when the text has one of your alert words, as a whole word. */
+    fun hasKeyword(text: String): Boolean {
+        val words = prefs.keywords
+        if (words.isEmpty() || text.isEmpty()) return false
+        if (keywordCache.first != words) {
+            val alt = words.filter { it.isNotBlank() }.joinToString("|") { Regex.escape(it.trim()) }
+            keywordCache = words to alt.takeIf { it.isNotEmpty() }?.let { Regex("(?<![\\p{L}\\p{N}_])($it)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE) }
+        }
+        return keywordCache.second?.containsMatchIn(text) == true
+    }
+
     /** 0 all messages, 1 only mentions, 2 nothing. */
     fun notifyLevel(c: Channel): Int {
         val s = settingsFor(c.guildId)
@@ -1415,7 +1428,7 @@ class DiscordClient(context: Context, val userAgent: String) {
             val level = notifyLevel(ch)
             val notify = !onScreen && prefs.notifications && when (level) {
                 0 -> true
-                1 -> mentioned
+                1 -> mentioned || hasKeyword(m.content)
                 else -> false
             }
             if (notify && !relationships.any { it.type == 2 && it.id == m.author.id }) onNotify?.invoke(m, ch)

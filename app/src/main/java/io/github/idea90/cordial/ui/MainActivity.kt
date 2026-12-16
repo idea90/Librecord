@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingChannel = intent?.getStringExtra(Notifier.EXTRA_CHANNEL)
+        if (savedInstanceState == null) ShareInbox.take(intent)
         setContent {
             var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
             val report = crash
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(Notifier.EXTRA_CHANNEL)?.let { pendingChannel = it }
+        ShareInbox.take(intent)
     }
 
     override fun onStart() {
@@ -155,6 +157,14 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
+        if (ShareInbox.waiting && c.ready) {
+            BackHandler { ShareInbox.clear() }
+            SharePicker(c) { id ->
+                ShareInbox.target = id
+                nav.home()
+                nav.openChannel(id)
+            }
+        }
     }
 }
 

@@ -64,6 +64,16 @@ class Prefs(context: Context) {
         private set
     /** Unsent text for each channel, kept when you leave it. */
     val drafts = androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(readMap("drafts")) }
+    /** Words that notify you anywhere they're said, unless the channel is muted. */
+    var keywords by mutableStateOf(readList("keywords"))
+        private set
+    /** No sound between these times, in minutes after midnight. */
+    var quietHours by mutableStateOf(sp.getBoolean("quiet_hours", false))
+        private set
+    var quietFrom by mutableStateOf(sp.getInt("quiet_from", 22 * 60))
+        private set
+    var quietTo by mutableStateOf(sp.getInt("quiet_to", 7 * 60))
+        private set
     /** Frosted glass on the floating bars and buttons. */
     var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", true))
         private set
@@ -111,6 +121,20 @@ class Prefs(context: Context) {
     @JvmName("changeAvatarSize") fun setAvatarSize(v: Int) { avatarSize = v; sp.edit().putInt("avatar_size", v).apply() }
     @JvmName("changeServerShape") fun setServerShape(v: String) { serverShape = v; sp.edit().putString("server_shape", v).apply() }
     @JvmName("changeSpacing") fun setSpacing(v: Float) { spacing = v; sp.edit().putFloat("spacing", v).apply() }
+    @JvmName("changeKeywords") fun setKeywords(list: List<String>) {
+        keywords = list
+        sp.edit().putString("keywords", JSONArray(list).toString()).apply()
+    }
+    @JvmName("changeQuietHours") fun setQuietHours(on: Boolean, from: Int = quietFrom, to: Int = quietTo) {
+        quietHours = on; quietFrom = from; quietTo = to
+        sp.edit().putBoolean("quiet_hours", on).putInt("quiet_from", from).putInt("quiet_to", to).apply()
+    }
+    fun inQuietHours(): Boolean {
+        if (!quietHours || quietFrom == quietTo) return false
+        val now = java.util.Calendar.getInstance()
+        val m = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        return if (quietFrom < quietTo) m in quietFrom until quietTo else m >= quietFrom || m < quietTo
+    }
     @JvmName("changePinnedChats") fun setPinnedChats(ids: List<String>) {
         pinnedChats = ids
         sp.edit().putString("pinned_chats", JSONArray(ids).toString()).apply()

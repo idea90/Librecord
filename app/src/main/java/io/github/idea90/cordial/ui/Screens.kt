@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -662,6 +664,26 @@ fun SettingsScreen(c: DiscordClient) {
             }
             item { SwitchRow("Sound", "Play a sound for new messages.", p.notifySound, enabled = p.notifications) { p.setNotifySound(it) } }
             item {
+                var editing by remember { mutableStateOf(false) }
+                SettingRow(
+                    "Alert words",
+                    if (p.keywords.isEmpty()) "Get notified when someone says a word you pick, in any server you don't mute."
+                    else p.keywords.joinToString(", "),
+                ) { editing = true }
+                if (editing) KeywordsDialog(p.keywords, onSave = { p.setKeywords(it); editing = false }, onClose = { editing = false })
+            }
+            item {
+                SwitchRow(
+                    "Quiet hours",
+                    "Notifications still come, but without sound, from ${minutesLabel(p, p.quietFrom)} to ${minutesLabel(p, p.quietTo)}.",
+                    p.quietHours, enabled = p.notifications,
+                ) { p.setQuietHours(it) }
+            }
+            if (p.quietHours && p.notifications) {
+                item { SettingRow("Quiet from", minutesLabel(p, p.quietFrom)) { pickTime(context, p, p.quietFrom) { p.setQuietHours(true, from = it) } } }
+                item { SettingRow("Quiet until", minutesLabel(p, p.quietTo)) { pickTime(context, p, p.quietTo) { p.setQuietHours(true, to = it) } } }
+            }
+            item {
                 // Read again each time you come back from Android's settings, so the line stays true.
                 var resumes by remember { mutableIntStateOf(0) }
                 androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes++ }
@@ -709,6 +731,49 @@ fun SettingsScreen(c: DiscordClient) {
 
 private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+
+private fun use24(context: android.content.Context, p: io.github.idea90.cordial.data.Prefs): Boolean = when (p.clock) {
+    "12" -> false
+    "24" -> true
+    else -> android.text.format.DateFormat.is24HourFormat(context)
+}
+
+@Composable
+private fun minutesLabel(p: io.github.idea90.cordial.data.Prefs, m: Int): String {
+    val t = java.time.LocalTime.of(m / 60, m % 60)
+    val fmt = if (use24(LocalContext.current, p)) "HH:mm" else "h:mm a"
+    return t.format(java.time.format.DateTimeFormatter.ofPattern(fmt))
+}
+
+private fun pickTime(context: android.content.Context, p: io.github.idea90.cordial.data.Prefs, m: Int, onPick: (Int) -> Unit) {
+    android.app.TimePickerDialog(context, { _, h, min -> onPick(h * 60 + min) }, m / 60, m % 60, use24(context, p)).show()
+}
+
+@Composable
+private fun KeywordsDialog(start: List<String>, onSave: (List<String>) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(start.joinToString(", ")) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Alert words") },
+        text = {
+            Column {
+                Text(
+                    "Separate words with commas. Whole words only, upper or lower case.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(text, { text = it }, placeholder = { Text("release, giveaway") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() })
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
 
 @Composable
 internal fun SwitchRow(title: String, sub: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {

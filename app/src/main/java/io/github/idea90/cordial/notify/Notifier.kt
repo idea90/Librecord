@@ -106,7 +106,7 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val b = NotificationCompat.Builder(context, if (client.prefs.notifySound) CH_MESSAGES else CH_QUIET)
+        val b = NotificationCompat.Builder(context, if (client.prefs.notifySound && !client.prefs.inQuietHours()) CH_MESSAGES else CH_QUIET)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(0xFF3B82F6.toInt())
             .setStyle(style)
