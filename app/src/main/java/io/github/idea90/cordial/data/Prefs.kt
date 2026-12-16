@@ -59,6 +59,9 @@ class Prefs(context: Context) {
         private set
     var roleColors by mutableStateOf(sp.getBoolean("role_colors", true))
         private set
+    /** Frosted glass on the floating bars and buttons. */
+    var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", true))
+        private set
     /** system, 12 or 24. */
     var clock by mutableStateOf(sp.getString("clock", "system") ?: "system")
         private set
@@ -103,6 +106,7 @@ class Prefs(context: Context) {
     @JvmName("changeAvatarSize") fun setAvatarSize(v: Int) { avatarSize = v; sp.edit().putInt("avatar_size", v).apply() }
     @JvmName("changeServerShape") fun setServerShape(v: String) { serverShape = v; sp.edit().putString("server_shape", v).apply() }
     @JvmName("changeSpacing") fun setSpacing(v: Float) { spacing = v; sp.edit().putFloat("spacing", v).apply() }
+    @JvmName("changeLiquidGlass") fun setLiquidGlass(v: Boolean) { liquidGlass = v; sp.edit().putBoolean("liquid_glass", v).apply() }
     @JvmName("changeRoleColors") fun setRoleColors(v: Boolean) { roleColors = v; sp.edit().putBoolean("role_colors", v).apply() }
     @JvmName("changeClock") fun setClock(v: String) { clock = v; sp.edit().putString("clock", v).apply() }
     @JvmName("changeSwipeGestures") fun setSwipeGestures(v: Boolean) { swipeGestures = v; sp.edit().putBoolean("swipe_gestures", v).apply() }

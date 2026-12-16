@@ -77,6 +77,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -286,71 +293,21 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val prefix = if (channel != null && !channel.isDm && !channel.isThread) "# " else if (channel?.isThread == true) "" else "@ "
     val isGuildText = channel != null && !channel.isDm
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            Column {
-                TopAppBar(
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    title = {
-                        Column(Modifier.clickable(enabled = channel?.type == ChannelType.DM) {
-                            channel?.recipients?.firstOrNull()?.let { nav.openProfile(it.id, null) }
-                        }) {
-                            Text(
-                                if (channel?.type == ChannelType.GROUP_DM) title else prefix + title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            val sub = when {
-                                channel?.type == ChannelType.DM -> channel.recipients.firstOrNull()?.let { statusLabel(c.presence[it.id]) + (c.customStatus[it.id]?.let { s -> " · $s" } ?: "") }
-                                channel?.isThread == true -> channel.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
-                                else -> channel?.topic?.takeIf { it.isNotBlank() } ?: c.guild(channel?.guildId)?.name
-                            }
-                            if (!sub.isNullOrBlank()) {
-                                Text(
-                                    sub.replace('\n', ' '),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { nav.push("search/" + (channel?.guildId ?: "@me:$channelId")) }) {
-                            Icon(Icons.Filled.Search, contentDescription = "Search")
-                        }
-                        IconButton(onClick = { nav.push("pins/$channelId") }) { Icon(Icons2.Pin, contentDescription = "Pinned messages") }
-                        if (isGuildText) {
-                            IconButton(onClick = { nav.push("members/$channelId") }) { Icon(Icons2.People, contentDescription = "Members") }
-                        }
-                        if (channel != null) {
-                            IconButton(onClick = { channelMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                )
-                if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-        ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(
-                    state = listState,
-                    reverseLayout = true,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                ) {
+    val glassState = rememberGlassState()
+    val glass = if (glassOn(c)) glassState else null
+    val density = LocalDensity.current
+    var topSpace by remember { mutableStateOf(0.dp) }
+    var bottomSpace by remember { mutableStateOf(0.dp) }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Box(Modifier.fillMaxSize().imePadding()) {
+            // Messages run the full height and slide under the floating bars.
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.fillMaxSize().glassSource(glass),
+                contentPadding = PaddingValues(top = topSpace + 4.dp, bottom = bottomSpace + 8.dp),
+            ) {
                     items(rows, key = { it.key }) { row ->
                         when (row) {
                             is Row2.Msg -> MessageItem(
@@ -381,29 +338,108 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         }
                     }
                 }
-                if (c.hasNewer[channelId] == true) {
-                    Surface(
-                        onClick = { c.jumpToPresent(channelId); scope.launch { listState.scrollToItem(0) } },
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                    ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("You're viewing older messages", style = MaterialTheme.typography.labelMedium)
-                            Text("  Jump to present", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+
+            // Keeps the clock and battery readable over messages.
+            val surface = MaterialTheme.colorScheme.surface
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .height(with(density) { WindowInsets.statusBars.getTop(density).toDp() } + 10.dp)
+                    .background(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), surface.copy(alpha = 0f)))),
+            )
+            // Floating top bar.
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .onSizeChanged { topSpace = with(density) { it.height.toDp() } }
+                    .statusBarsPadding(),
+            ) {
+                GlassSurface(
+                    glass,
+                    Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().height(62.dp),
+                    shape = RoundedCornerShape(31.dp),
+                    cornerRadius = 31.dp,
+                ) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        Box(Modifier.weight(1f).padding(start = 2.dp)) {
+                            Column(Modifier.clickable(enabled = channel?.type == ChannelType.DM) {
+                                channel?.recipients?.firstOrNull()?.let { nav.openProfile(it.id, null) }
+                            }) {
+                                Text(
+                                    if (channel?.type == ChannelType.GROUP_DM) title else prefix + title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                val sub = when {
+                                    channel?.type == ChannelType.DM -> channel.recipients.firstOrNull()?.let { statusLabel(c.presence[it.id]) + (c.customStatus[it.id]?.let { s -> " · $s" } ?: "") }
+                                    channel?.isThread == true -> channel.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
+                                    else -> channel?.topic?.takeIf { it.isNotBlank() } ?: c.guild(channel?.guildId)?.name
+                                }
+                                if (!sub.isNullOrBlank()) {
+                                    Text(
+                                        sub.replace('\n', ' '),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { nav.push("search/" + (channel?.guildId ?: "@me:$channelId")) }) {
+                            Icon(Icons.Filled.Search, contentDescription = "Search")
+                        }
+                        IconButton(onClick = { nav.push("pins/$channelId") }) { Icon(Icons2.Pin, contentDescription = "Pinned messages") }
+                        if (isGuildText) {
+                            IconButton(onClick = { nav.push("members/$channelId") }) { Icon(Icons2.People, contentDescription = "Members") }
+                        }
+                        if (channel != null) {
+                            IconButton(onClick = { channelMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                         }
                     }
-                } else if (listState.firstVisibleItemIndex > 12) {
-                    IconButton(
-                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                    ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Go to newest") }
+                }
+                if (c.state != Gateway.State.CONNECTED) {
+                    Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp).clip(RoundedCornerShape(12.dp))) { ConnectionBar(c.state) }
                 }
             }
 
-            TypingLine(c, channelId)
+            if (c.hasNewer[channelId] == true) {
+                GlassSurface(
+                    glass,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = bottomSpace + 12.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    cornerRadius = 20.dp,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    fallback = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = { c.jumpToPresent(channelId); scope.launch { listState.scrollToItem(0) } },
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("You're viewing older messages", style = MaterialTheme.typography.labelMedium)
+                        Text("  Jump to present", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            } else if (listState.firstVisibleItemIndex > 12) {
+                GlassSurface(
+                    glass,
+                    Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomSpace + 12.dp).size(44.dp),
+                    shape = CircleShape,
+                    cornerRadius = 22.dp,
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Go to newest") }
+            }
+
+            // Floating bottom: who's typing, then the composer.
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
+            ) {
+            TypingLine(c, channelId, glass)
 
             if (channel != null && !c.canSend(channel)) {
                 Text(
@@ -427,6 +463,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 val suggestions = remember(text, channelId) { suggestionsFor(c, channel, text) }
                 SuggestionBar(c, suggestions) { text = applySuggestion(text, it) }
                 Composer(
+                    glass = glass,
                     text = text,
                     onText = {
                         text = it
@@ -465,6 +502,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         text = ""
                     },
                 )
+            }
             }
         }
     }
@@ -610,6 +648,7 @@ private fun RecordingBar(seconds: Int, level: Float, onCancel: () -> Unit, onSen
 
 @Composable
 private fun Composer(
+    glass: GlassState?,
     text: String,
     onText: (String) -> Unit,
     placeholder: String,
@@ -625,8 +664,17 @@ private fun Composer(
     onRemoveUpload: (Upload) -> Unit,
     onSend: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
+    Surface(color = if (glass == null) MaterialTheme.colorScheme.surface else Color.Transparent) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            if (replyTo != null || editing != null || uploads.isNotEmpty()) {
+            GlassSurface(
+                glass,
+                Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                cornerRadius = 20.dp,
+                elevation = 4.dp,
+            ) {
+            Column {
             if (replyTo != null || editing != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
@@ -663,6 +711,9 @@ private fun Composer(
                     }
                 }
             }
+            }
+            }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -671,12 +722,23 @@ private fun Composer(
                 val empty = text.isBlank() && uploads.isEmpty()
                 val round = MaterialTheme.colorScheme.surfaceContainerHigh
                 if (editing == null && canAttach) {
-                    IconButton(
+                    GlassSurface(
+                        glass,
+                        Modifier.size(48.dp),
+                        shape = CircleShape,
+                        cornerRadius = 24.dp,
+                        elevation = 6.dp,
                         onClick = onAttach,
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = round),
-                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Add, contentDescription = "Attach files") }
                 }
+                GlassSurface(
+                    glass,
+                    Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    cornerRadius = 24.dp,
+                    elevation = 6.dp,
+                ) {
                 TextField(
                     value = text,
                     onValueChange = onText,
@@ -692,13 +754,14 @@ private fun Composer(
                         }
                     },
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = round,
-                        unfocusedContainerColor = round,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 )
+                }
                 val sendShape = RoundedCornerShape(16.dp)
                 if (empty && editing == null && canAttach) {
                     IconButton(
@@ -729,7 +792,7 @@ private fun Composer(
 }
 
 @Composable
-private fun TypingLine(c: DiscordClient, channelId: String) {
+private fun TypingLine(c: DiscordClient, channelId: String, glass: GlassState?) {
     val names = c.typing[channelId].orEmpty().map { it.name }
     if (names.isEmpty()) return
     val text = when (names.size) {
@@ -737,14 +800,22 @@ private fun TypingLine(c: DiscordClient, channelId: String) {
         2 -> "${names[0]} and ${names[1]} are typing…"
         else -> "Several people are typing…"
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-    )
+    GlassSurface(
+        glass,
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        cornerRadius = 14.dp,
+        elevation = 2.dp,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+    }
 }
 
 @Composable

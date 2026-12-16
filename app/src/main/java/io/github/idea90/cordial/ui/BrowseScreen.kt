@@ -63,6 +63,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -103,14 +105,16 @@ fun BrowseScreen(c: DiscordClient) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
+            val glassState = rememberGlassState()
+            val glass = if (glassOn(c)) glassState else null
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     !c.ready -> CenterNote("Loading your servers…", loading = true)
-                    onChats -> ChatsPane(c, nav, onAccount = { accountSheet = true }, onMenu = { channelMenu = it })
-                    else -> ServersPane(c, nav, onAccount = { accountSheet = true }, onGuildMenu = { guildMenu = it }, onMenu = { channelMenu = it })
+                    onChats -> ChatsPane(c, nav, glass, onAccount = { accountSheet = true }, onMenu = { channelMenu = it })
+                    else -> ServersPane(c, nav, glass, onAccount = { accountSheet = true }, onGuildMenu = { guildMenu = it }, onMenu = { channelMenu = it })
                 }
+                BottomTabs(c, nav, glass, onChats, onYou = { accountSheet = true }, modifier = Modifier.align(Alignment.BottomCenter))
             }
-            BottomTabs(c, nav, onChats, onYou = { accountSheet = true })
         }
     }
     guildMenu?.let { id -> GuildMenuSheet(c, id) { guildMenu = null } }
@@ -132,27 +136,21 @@ fun ConnectionBar(state: Gateway.State) {
 }
 
 @Composable
-private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -> Unit) {
-    val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun BottomTabs(c: DiscordClient, nav: Nav, glass: GlassState?, onChats: Boolean, onYou: () -> Unit, modifier: Modifier = Modifier) {
     val dmMentions = c.sortedDms().sumOf { c.mentions(it) }
     val serverMentions = c.guilds.sumOf { c.guildMentions(it) }
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        NavigationBarItem(
-            selected = onChats,
-            onClick = { nav.place = "@me" },
-            icon = { TabBadge(dmMentions, !onChats && c.dmsUnread()) { Icon(Icons2.Chat, contentDescription = null) } },
-            label = { Text("Chats") },
-            colors = colors,
-        )
-        NavigationBarItem(
-            selected = !onChats,
-            onClick = {
+    val pill = RoundedCornerShape(34.dp)
+    GlassSurface(
+        glass,
+        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().height(68.dp),
+        shape = pill,
+        cornerRadius = 34.dp,
+    ) {
+        Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabItem("Chats", onChats, Modifier.weight(1f), onClick = { nav.place = "@me" }) {
+                TabBadge(dmMentions, !onChats && c.dmsUnread()) { Icon(Icons2.Chat, contentDescription = null) }
+            }
+            TabItem("Servers", !onChats, Modifier.weight(1f), onClick = {
                 if (onChats) {
                     nav.place = nav.lastGuild?.takeIf { c.guild(it) != null }
                         ?: c.railEntries().firstOrNull()?.let { e ->
@@ -163,28 +161,42 @@ private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -
                         } ?: "@me"
                     if (nav.place == "@me") c.notice = "You're not in any servers yet."
                 }
-            },
-            icon = { TabBadge(serverMentions, false) { Icon(Icons2.Grid, contentDescription = null) } },
-            label = { Text("Servers") },
-            colors = colors,
-        )
-        NavigationBarItem(
-            selected = false,
-            onClick = { nav.push("mentions") },
-            icon = { Icon(Icons2.Bell, contentDescription = null) },
-            label = { Text("Notifications") },
-            colors = colors,
-        )
-        NavigationBarItem(
-            selected = false,
-            onClick = onYou,
-            icon = {
+            }) {
+                TabBadge(serverMentions, false) { Icon(Icons2.Grid, contentDescription = null) }
+            }
+            TabItem("Notifications", false, Modifier.weight(1f), onClick = { nav.push("mentions") }) {
+                Icon(Icons2.Bell, contentDescription = null)
+            }
+            TabItem("You", false, Modifier.weight(1f), onClick = onYou) {
                 val me = c.me
                 if (me != null) Box(Modifier.size(26.dp).clip(CircleShape)) { Avatar(me, 26.dp) }
                 else Icon(Icons2.Person, contentDescription = null)
-            },
-            label = { Text("You") },
-            colors = colors,
+            }
+        }
+    }
+}
+
+/** One tab in the floating bar. The open tab sits on a lighter lens. */
+@Composable
+private fun TabItem(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val lens = RoundedCornerShape(28.dp)
+    Column(
+        modifier.fillMaxHeight().clip(lens)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tint) { icon() }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -202,6 +214,8 @@ private fun TabBadge(count: Int, dot: Boolean, icon: @Composable () -> Unit) {
 /** The pill-shaped bar on top: a search field with your avatar at the end. */
 @Composable
 private fun SearchPill(
+    glass: GlassState?,
+    modifier: Modifier,
     placeholder: String,
     query: String?,
     onQuery: ((String) -> Unit)?,
@@ -209,11 +223,15 @@ private fun SearchPill(
     onAccount: () -> Unit,
     me: io.github.idea90.cordial.data.User?,
 ) {
+    GlassSurface(
+        glass,
+        modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp).fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(28.dp),
+        cornerRadius = 28.dp,
+        onClick = onClick,
+    ) {
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp).fillMaxWidth().height(56.dp)
-            .clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(start = 18.dp, end = 8.dp),
+        Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -240,12 +258,13 @@ private fun SearchPill(
             }
         }
     }
+    }
 }
 
 // ---------- Chats ----------
 
 @Composable
-private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
+private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val all = c.sortedDms()
@@ -253,9 +272,10 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
         .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         .filter { !unreadOnly || (c.isUnread(it) && !c.isChannelMuted(it)) || c.mentions(it) > 0 }
     val incoming = c.relationships.count { it.type == 3 }
+    val bottom = glassTabSpace()
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            SearchPill("Search chats", query, { query = it }, null, onAccount, c.me)
+            LazyColumn(Modifier.fillMaxSize().glassSource(glass), contentPadding = PaddingValues(top = GlassTopSpace, bottom = bottom + 72.dp)) {
+            item(key = "chips") {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -274,7 +294,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
                     colors = chipColors,
                 )
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)) {
+            }
                 if (shown.isEmpty()) {
                     item {
                         Text(
@@ -292,15 +312,22 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
                     DmRow(c, ch, onClick = { nav.openChannel(ch.id) }, onLongClick = { onMenu(ch) })
                 }
             }
-        }
-        ExtendedFloatingActionButton(
-            onClick = { nav.push("friends") },
-            icon = { Icon(Icons2.Edit, contentDescription = null) },
-            text = { Text("New chat") },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        SearchPill(glass, Modifier.align(Alignment.TopCenter), "Search chats", query, { query = it }, null, onAccount, c.me)
+        GlassSurface(
+            glass,
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 4.dp).height(56.dp),
+            shape = RoundedCornerShape(28.dp),
+            cornerRadius = 28.dp,
+            tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            fallback = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
+            onClick = { nav.push("friends") },
+        ) {
+            Row(Modifier.fillMaxHeight().padding(start = 16.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons2.Edit, contentDescription = null)
+                Text("New chat", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
     }
 }
 
@@ -385,33 +412,36 @@ private fun UnreadPill(text: String) {
 private fun railKey(e: RailEntry) = "e:" + e.key
 
 @Composable
-private fun ServersPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onGuildMenu: (String) -> Unit, onMenu: (Channel) -> Unit) {
+private fun ServersPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount: () -> Unit, onGuildMenu: (String) -> Unit, onMenu: (Channel) -> Unit) {
     val g = c.guild(nav.place)
-    Column(Modifier.fillMaxSize()) {
+    val bottom = glassTabSpace()
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().glassSource(glass)) {
+            ServerRail(c, nav, onGuildMenu, top = GlassTopSpace, bottom = bottom)
+            Surface(
+                Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp, top = 8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                if (g == null) CenterNote("Pick a server on the left.")
+                else ChannelList(c, g, nav, top = GlassTopSpace - 8.dp, bottom = bottom, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
+            }
+        }
         SearchPill(
+            glass,
+            Modifier.align(Alignment.TopCenter),
             if (g != null) "Search ${g.name}" else "Search Cordial",
             null, null,
             onClick = { nav.push("search/" + (g?.id ?: "@me")) },
             onAccount = onAccount,
             me = c.me,
         )
-        Row(Modifier.fillMaxSize()) {
-            ServerRail(c, nav, onGuildMenu)
-            Surface(
-                Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            ) {
-                if (g == null) CenterNote("Pick a server on the left.")
-                else ChannelList(c, g, nav, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
-            }
-        }
     }
 }
 
 /** Servers in a column down the left side. Long-press and drag to reorder; long-press alone for options. */
 @Composable
-private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit) {
+private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) {
     val listState = rememberLazyListState()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val dragList = remember { mutableStateListOf<RailEntry>() }
@@ -424,7 +454,7 @@ private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit
     androidx.compose.foundation.lazy.LazyColumn(
         Modifier.width(72.dp).fillMaxHeight(),
         state = listState,
-        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = top + 2.dp, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -586,7 +616,7 @@ private fun FolderChip(
 
 /** The open server's banner, or a tinted block when it has none. */
 @Composable
-private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, onGuildMenu: () -> Unit) {
+private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit) {
     val banner = Cdn.guildBanner(g)
     val online = c.onlineCount(g.id)
     val sub = listOfNotNull(
@@ -594,7 +624,7 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, onGuildMenu: () -
         online?.takeIf { it > 0 }?.let { "%,d online".format(it) },
     ).joinToString(" · ")
     Box(
-        Modifier.fillMaxWidth().height(if (banner != null) 132.dp else 104.dp)
+        Modifier.fillMaxWidth().height((if (banner != null) 132.dp else 104.dp) + top)
             .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable { nav.serverInfo = g.id },
     ) {
@@ -637,15 +667,15 @@ private val shownTypes = setOf(
 
 
 @Composable
-private fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, onGuildMenu: () -> Unit, onMenu: (Channel) -> Unit) {
+private fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit, onMenu: (Channel) -> Unit) {
     val collapsed = remember(g.id) { mutableStateMapOf<String, Boolean>() }
     val hideNsfw = c.prefs.hideNsfw
     val groups = ordered(
         c.visibleChannels(g).filter { (it.type == ChannelType.CATEGORY || it.type in shownTypes) && !(hideNsfw && it.nsfw) }
     )
     val current = nav.lastChannel[g.id]
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item(key = "header") { ServerHeader(c, g, nav, onGuildMenu) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+        item(key = "header") { ServerHeader(c, g, nav, top, onGuildMenu) }
         item(key = "gap") { Spacer(Modifier.height(6.dp)) }
         for ((cat, kids) in groups) {
             if (cat != null) {
