@@ -29,8 +29,13 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
 
     val top: String? get() = stack.lastOrNull()
 
+    /** Two panes are showing: a new chat takes the place of the open one. */
+    var replaceChats = false
+
     fun push(route: String) {
-        if (top != route) stack.add(route)
+        if (top == route) return
+        if (replaceChats && route.startsWith("chat/") && top?.startsWith("chat/") == true) stack[stack.size - 1] = route
+        else stack.add(route)
     }
 
     fun back(): Boolean {

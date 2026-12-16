@@ -643,8 +643,12 @@ c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) 
     } else if (a.isImage && a.url.isNotEmpty()) {
         val ratio = ratioOf(a.width, a.height)
         MediaVeil(c, a.url, Modifier.padding(top = 6.dp)) { veil ->
+        val small = c.prefs.savingData()
         AsyncImage(
-            model = a.proxyUrl ?: a.url,
+            model = if (small && a.proxyUrl != null && a.width != null && a.height != null && a.width > 480) {
+                val h = (a.height * 480L / a.width).toInt().coerceAtLeast(1)
+                a.proxyUrl + (if ("?" in a.proxyUrl) "&" else "?") + "width=480&height=$h&format=webp&quality=lossy"
+            } else a.proxyUrl ?: a.url,
             contentDescription = a.filename,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -698,7 +702,7 @@ private fun EmbedView(c: DiscordClient, m: Message, e: Embed, onOpenImage: (Stri
         YouTubePlayer(yt, e.thumbnailUrl, e.title) { uri.openUri(e.url ?: "https://www.youtube.com/watch?v=$yt") }
         return
     }
-    if (e.type == "gifv" && e.videoUrl != null && c.prefs.autoplayGifs) {
+    if (e.type == "gifv" && e.videoUrl != null && c.prefs.autoplayGifs && !c.prefs.savingData()) {
         VideoPlayer(e.videoUrl, e.thumbnailUrl, 1.4f, autoLoop = true, modifier = Modifier.padding(top = 6.dp))
         return
     }

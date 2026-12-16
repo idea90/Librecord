@@ -224,6 +224,10 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             SheetItem("Threads", Icons2.Thread) { nav.push("threads/${ch.id}"); onClose() }
         }
         if (!ch.isDm) SheetItem("Members", Icons2.People) { nav.push("members/${ch.id}"); onClose() }
+        if (!voice && !ch.isForum) {
+            SheetItem("Media and files", Icons2.Grid) { nav.push("media/${ch.id}"); onClose() }
+            SheetItem("Export chat to a file", Icons2.Download) { Exporter.pending = ch.id; onClose() }
+        }
         SheetItem("Copy link", Icons2.Link) {
             clipboard.setText(AnnotatedString("https://discord.com/channels/${ch.guildId ?: "@me"}/${ch.id}"))
             c.notice = "Link copied."

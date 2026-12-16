@@ -93,6 +93,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
 import io.github.idea90.cordial.data.idCompare
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -347,7 +349,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
-                modifier = Modifier.fillMaxSize().glassSource(glass),
+                modifier = Modifier.fillMaxSize().glassSource(glass).then(wallpaperModifier(c)),
                 contentPadding = PaddingValues(top = topSpace + 4.dp, bottom = bottomSpace + 8.dp),
             ) {
                     items(rows, key = { it.key }) { row ->
@@ -746,6 +748,8 @@ private fun Composer(
     var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val value = if (tfv.text == text) tfv else TextFieldValue(text, TextRange(text.length))
     val set: (TextFieldValue) -> Unit = { tfv = it; onText(it.text) }
+    val context = LocalContext.current
+    val latestValue by rememberUpdatedState(value)
     Surface(color = if (glass == null) MaterialTheme.colorScheme.surface else Color.Transparent) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (text.isNotEmpty()) {
@@ -763,6 +767,19 @@ private fun Composer(
                         val s = minOf(value.selection.start, value.selection.end).coerceIn(0, t.length)
                         val lineStart = if (s == 0) 0 else t.lastIndexOf('\n', s - 1) + 1
                         set(TextFieldValue(t.substring(0, lineStart) + "> " + t.substring(lineStart), TextRange(s + 2)))
+                    },
+                    onTime = {
+                        val cal = java.util.Calendar.getInstance()
+                        android.app.DatePickerDialog(context, { _, y, mo, d ->
+                            android.app.TimePickerDialog(context, { _, h, mi ->
+                                val secs = java.util.Calendar.getInstance().apply { set(y, mo, d, h, mi, 0) }.timeInMillis / 1000
+                                val tag = "<t:$secs:f>"
+                                val t = latestValue.text
+                                val at = latestValue.selection.end.coerceIn(0, t.length)
+                                set(TextFieldValue(t.substring(0, at) + tag + t.substring(at), TextRange(at + tag.length)))
+                            }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE),
+                                android.text.format.DateFormat.is24HourFormat(context)).show()
+                        }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
                     },
                 )
             }
@@ -892,6 +909,21 @@ private fun Composer(
 }
 
 /** The line above the first message you haven't read. */
+/** The chat wallpaper, with a wash of the theme's colour so messages stay readable. */
+@Composable
+private fun wallpaperModifier(c: DiscordClient): Modifier {
+    val uri = c.prefs.wallpaper
+    if (uri.isEmpty()) return Modifier
+    val context = LocalContext.current
+    val painter = coil.compose.rememberAsyncImagePainter(
+        remember(uri) { coil.request.ImageRequest.Builder(context).data(Uri.parse(uri)).size(1440).build() }
+    )
+    val wash = MaterialTheme.colorScheme.surface.copy(alpha = c.prefs.wallpaperDim)
+    return Modifier
+        .paint(painter, sizeToIntrinsics = false, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        .drawBehind { drawRect(wash) }
+}
+
 @Composable
 private fun NewDivider() {
     val red = MaterialTheme.colorScheme.error
@@ -903,7 +935,7 @@ private fun NewDivider() {
 
 /** Buttons that wrap the selected text in Markdown. */
 @Composable
-private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () -> Unit) {
+private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () -> Unit, onTime: () -> Unit) {
     GlassSurface(
         glass,
         Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
@@ -915,7 +947,13 @@ private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () 
             val btn: @Composable (String, String, androidx.compose.ui.text.TextStyle) -> Unit = { label, desc, style ->
                 Box(
                     Modifier.height(36.dp).widthIn(min = 40.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = desc) { if (label == "❝") onQuote() else onWrap(markFor(label)) }
+                        .clickable(onClickLabel = desc) {
+                            when (label) {
+                                "❝" -> onQuote()
+                                "Time" -> onTime()
+                                else -> onWrap(markFor(label))
+                            }
+                        }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(label, style = style) }
@@ -928,6 +966,7 @@ private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () 
             btn("</>", "Code", base.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
             btn("Spoiler", "Spoiler", base)
             btn("❝", "Quote", base)
+            btn("Time", "Insert a time everyone sees in their own time zone", base)
         }
     }
 }
@@ -969,7 +1008,7 @@ private fun TypingLine(c: DiscordClient, channelId: String, glass: GlassState?) 
 }
 
 @Composable
-private fun ImageViewer(url: String, onSave: () -> Unit, onClose: () -> Unit) {
+internal fun ImageViewer(url: String, onSave: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }

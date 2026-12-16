@@ -735,6 +735,13 @@ fun SettingsScreen(c: DiscordClient) {
             }
             item { SectionLabel("Chat") }
             item { SwitchRow("Show link previews", "Embeds, YouTube videos and link cards.", p.showEmbeds) { p.setShowEmbeds(it) } }
+            item {
+                val opts = listOf("off" to "Off", "mobile" to "On mobile data", "always" to "Always")
+                val i = opts.indexOfFirst { it.first == p.dataSaver }.coerceAtLeast(0)
+                SettingRow("Data saver: " + opts[i].second, "Smaller pictures and no auto-playing GIFs. Tap to change.") {
+                    p.setDataSaver(opts[(i + 1) % opts.size].first)
+                }
+            }
             item { SwitchRow("Play GIFs", "GIFs from Tenor and similar play on their own.", p.autoplayGifs) { p.setAutoplayGifs(it) } }
             item { SwitchRow("Show that I'm typing", "Others see \"typing…\" while you write.", p.sendTyping) { p.setSendTyping(it) } }
             item { SwitchRow("Hide 18+ channels", "Leaves age-restricted channels out of the list.", p.hideNsfw) { p.setHideNsfw(it) } }

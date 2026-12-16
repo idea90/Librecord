@@ -165,6 +165,31 @@ fun AppearanceScreen(c: DiscordClient) {
                 SwitchRow("Swipe gestures", "Swipe a message left to reply, right to go back.", p.swipeGestures) { p.setSwipeGestures(it) }
             }
             item { QuickReactions(c) }
+            item {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        runCatching {
+                            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        p.setWallpaper(uri.toString())
+                    }
+                }
+                SettingRow(
+                    "Chat wallpaper",
+                    if (p.wallpaper.isEmpty()) "Pick a picture to show behind your messages." else "Tap to pick another picture.",
+                ) { pick.launch(arrayOf("image/*")) }
+            }
+            if (p.wallpaper.isNotEmpty()) {
+                item {
+                    Block("Wallpaper wash: ${(p.wallpaperDim * 100).toInt()}%") {
+                        Slider(value = p.wallpaperDim, onValueChange = { p.setWallpaperDim((it * 20).toInt() / 20f) }, valueRange = 0f..0.9f, steps = 17)
+                    }
+                }
+                item { SettingRow("Remove wallpaper", null) { p.setWallpaper("") } }
+            }
 
             item { SectionLabel("Shapes") }
             item {

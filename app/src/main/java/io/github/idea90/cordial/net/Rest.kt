@@ -177,8 +177,9 @@ class Rest(private val token: String, private val userAgent: String) {
      * Searches messages in a server or a DM. Returns null while Discord is still indexing,
      * then the hits and the total.
      */
-    suspend fun search(guildId: String?, channelId: String?, query: String, offset: Int): Pair<List<Message>, Int>? {
-        val q = "?content=" + URLEncoder.encode(query, "UTF-8") + "&offset=$offset" +
+    suspend fun search(guildId: String?, channelId: String?, query: String, offset: Int, has: List<String> = emptyList()): Pair<List<Message>, Int>? {
+        val q = "?offset=$offset" + (if (query.isNotBlank()) "&content=" + URLEncoder.encode(query, "UTF-8") else "") +
+            has.joinToString("") { "&has=$it" } +
             (if (guildId != null && channelId != null) "&channel_id=$channelId" else "")
         val path = if (guildId != null) "/guilds/$guildId/messages/search$q" else "/channels/$channelId/messages/search$q"
         val o = JSONObject(call { request(path).get().build() })

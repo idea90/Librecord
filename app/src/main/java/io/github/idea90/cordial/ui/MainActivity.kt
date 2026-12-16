@@ -13,7 +13,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -144,6 +149,19 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+    // Export a chat: pick where the file goes, then fetch and write it.
+    val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val id = Exporter.pending
+        Exporter.pending = null
+        if (uri != null && id != null) Exporter.start(context, c, id, uri)
+    }
+    LaunchedEffect(Exporter.pending) {
+        val id = Exporter.pending ?: return@LaunchedEffect
+        runCatching { exportTo.launch(Exporter.fileName(c, id)) }.onFailure { Exporter.pending = null }
+    }
+    // Your top chats as app shortcuts.
+    val topDms = if (c.ready) c.sortedDms().take(4).map { it.id + it.title } else emptyList()
+    LaunchedEffect(topDms) { if (topDms.isNotEmpty()) io.github.idea90.cordial.notify.Shortcuts.update(context, c) }
     LaunchedEffect(pendingChannel, c.ready) {
         val id = pendingChannel ?: return@LaunchedEffect
         if (!c.ready) return@LaunchedEffect
@@ -157,6 +175,27 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val route = nav.top
         if (route != null) BackHandler { nav.back() }
         val arg = route?.substringAfter('/', "").orEmpty()
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Turned sideways or on a big screen: lists on the left, the chat on the right.
+        val wide = maxWidth >= 720.dp
+        androidx.compose.runtime.SideEffect { nav.replaceChats = wide }
+        val paneRoute = route == null || route.startsWith("chat/") || route.startsWith("forum/")
+        if (wide && paneRoute) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width((maxWidth * 0.4f).coerceIn(320.dp, 440.dp)).fillMaxHeight()) { BrowseScreen(c) }
+                androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    when {
+                        route == null -> Box(
+                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Pick a chat", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        route.startsWith("forum/") -> ForumScreen(c, arg)
+                        else -> ChatScreen(c, arg, onBack = { nav.back() })
+                    }
+                }
+            }
+        } else
         when {
             route == null -> BrowseScreen(c)
             route.startsWith("chat/") -> ChatScreen(c, arg, onBack = { nav.back() })
@@ -168,9 +207,11 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("threads/") -> ThreadsScreen(c, arg)
             route == "friends" -> FriendsScreen(c)
             route == "saved" -> SavedScreen(c)
+            route.startsWith("media/") -> MediaScreen(c, arg)
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
             else -> BrowseScreen(c)
+        }
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }

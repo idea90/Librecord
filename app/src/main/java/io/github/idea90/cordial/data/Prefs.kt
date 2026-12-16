@@ -15,6 +15,16 @@ data class Folder(val id: String, val name: String, val guildIds: List<String>, 
 /** Cordial's own settings, saved on the phone and kept as Compose state. */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("cordial_prefs", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+
+    /** True when Data saver applies right now. */
+    fun savingData(): Boolean = when (dataSaver) {
+        "always" -> true
+        "mobile" -> runCatching {
+            app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+        }.getOrDefault(false)
+        else -> false
+    }
 
     var notifications by mutableStateOf(sp.getBoolean("notifications", true))
         private set
@@ -78,6 +88,15 @@ class Prefs(context: Context) {
     val saved = androidx.compose.runtime.mutableStateListOf<Message>().apply { addAll(readMessages("saved")) }
     /** Reminders waiting to go off, soonest first. */
     val reminders = androidx.compose.runtime.mutableStateListOf<Reminder>().apply { addAll(readReminders()) }
+    /** A picture behind your messages (a content address), or empty for none. */
+    var wallpaper by mutableStateOf(sp.getString("wallpaper", "") ?: "")
+        private set
+    /** How much the wallpaper is darkened or lightened behind messages, 0 to 1. */
+    var wallpaperDim by mutableFloatStateOf(sp.getFloat("wallpaper_dim", 0.55f))
+        private set
+    /** off, mobile or always: smaller pictures and no auto-playing GIFs. */
+    var dataSaver by mutableStateOf(sp.getString("data_saver", "off") ?: "off")
+        private set
     /** Pictures stay blurred until you tap them. */
     var hideMedia by mutableStateOf(sp.getBoolean("hide_media", false))
         private set
@@ -189,6 +208,9 @@ class Prefs(context: Context) {
         val a = JSONArray(sp.getString(key, "[]"))
         (0 until a.length()).mapNotNull { i -> runCatching { MessageCodec.fromJson(a.getJSONObject(i)) }.getOrNull() }
     }.getOrDefault(emptyList())
+    @JvmName("changeWallpaper") fun setWallpaper(v: String) { wallpaper = v; sp.edit().putString("wallpaper", v).apply() }
+    @JvmName("changeWallpaperDim") fun setWallpaperDim(v: Float) { wallpaperDim = v; sp.edit().putFloat("wallpaper_dim", v).apply() }
+    @JvmName("changeDataSaver") fun setDataSaver(v: String) { dataSaver = v; sp.edit().putString("data_saver", v).apply() }
     @JvmName("changeHideMedia") fun setHideMedia(v: Boolean) { hideMedia = v; sp.edit().putBoolean("hide_media", v).apply() }
     @JvmName("changeLockBiometric") fun setLockBiometric(v: Boolean) { lockBiometric = v; sp.edit().putBoolean("lock_biometric", v).apply() }
     @JvmName("changeLockDelay") fun setLockDelay(v: Int) { lockDelay = v; sp.edit().putInt("lock_delay", v).apply() }
