@@ -66,8 +66,8 @@ object CrashLog {
 
     // ---- Frame timings, from Android, for frames that took over a second ----
 
-    @Volatile private var lastSlowFrame: String? = null
-    @Volatile private var lastSlowFrameAt = 0L
+    private class SlowFrame(val at: Long, val text: String)
+    private val slowFrames = ArrayDeque<SlowFrame>()
     private val frameThread by lazy { HandlerThread("frame-watch").apply { start() } }
 
     /**
@@ -88,8 +88,10 @@ object CrashLog {
                         "layout ${ms(FrameMetrics.LAYOUT_MEASURE_DURATION)} ms, draw ${ms(FrameMetrics.DRAW_DURATION)} ms, " +
                         "sync ${ms(FrameMetrics.SYNC_DURATION)} ms, commands ${ms(FrameMetrics.COMMAND_ISSUE_DURATION)} ms, " +
                         "swap ${ms(FrameMetrics.SWAP_BUFFERS_DURATION)} ms, GPU $gpu. Frames dropped before it: $dropped."
-                    lastSlowFrame = text
-                    lastSlowFrameAt = SystemClock.uptimeMillis()
+                    synchronized(slowFrames) {
+                        slowFrames.addLast(SlowFrame(SystemClock.uptimeMillis(), text))
+                        while (slowFrames.size > 4) slowFrames.removeFirst()
+                    }
                     // A freeze reported in the last two minutes gets this added: the frame that froze
                     // only reports its timings once it's done.
                     appendIfRecent(app, "\n$text")
@@ -98,6 +100,71 @@ object CrashLog {
             )
         }
     }
+
+    // ---- What Android's own threads are doing, for freeze reports ----
+
+    // Android's drawing thread is native, so Java can't show its stack. The kernel can still say
+    // whether it's working or waiting, and what it's waiting in: a call to the system compositor
+    // (binder), the GPU driver, or a lock held by another thread in the app.
+
+    private class Task(val tid: String, val name: String, val state: String, val cpuTicks: Long)
+
+    private fun tasks(): List<Task> = File("/proc/self/task").listFiles().orEmpty().mapNotNull { dir ->
+        runCatching {
+            val stat = File(dir, "stat").readText()
+            val close = stat.lastIndexOf(')')
+            val name = stat.substring(stat.indexOf('(') + 1, close)
+            val rest = stat.substring(close + 2).split(' ')
+            // Fields after the name: state is field 3, user and system CPU time are fields 14 and 15.
+            Task(dir.name, name, rest[0], rest[11].toLong() + rest[12].toLong())
+        }.getOrNull()
+    }
+
+    // System call numbers on 64-bit ARM phones.
+    private val armCalls = mapOf(
+        29 to "ioctl", 63 to "read", 64 to "write", 73 to "ppoll", 22 to "epoll_pwait",
+        98 to "futex (waiting on another thread in the app)", 101 to "nanosleep", 115 to "clock_nanosleep",
+        124 to "sched_yield", 215 to "munmap", 222 to "mmap", 233 to "madvise",
+    )
+
+    private fun syscallText(tid: String): String = runCatching {
+        val parts = File("/proc/self/task/$tid/syscall").readText().trim().split(' ')
+        val nr = parts[0].toIntOrNull() ?: return@runCatching parts[0]
+        if (nr < 0) return@runCatching "not in a system call"
+        val arm = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+        val name = (if (arm) armCalls[nr] else null) ?: "system call $nr"
+        if (arm && nr in setOf(29, 63, 64) && parts.size > 1) {
+            val fd = parts[1].removePrefix("0x").toLong(16)
+            val target = runCatching { android.system.Os.readlink("/proc/self/fd/$fd") }.getOrNull()
+            "$name on ${target ?: "file $fd"}"
+        } else name
+    }.getOrElse { "unknown (${it.javaClass.simpleName})" }
+
+    private fun wchan(tid: String): String =
+        runCatching { File("/proc/self/task/$tid/wchan").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() && it != "0" } ?: "hidden"
+
+    /** Takes two looks a second apart at the drawing threads, and at any thread busy on the CPU. */
+    private fun threadsText(): String = runCatching {
+        val before = tasks().associateBy { it.tid }
+        Thread.sleep(1_000)
+        val after = tasks()
+        val pid = android.os.Process.myPid().toString()
+        fun drawing(n: String) = n == "RenderThread" || n.startsWith("hwui", true) || n.startsWith("AnimatedImage") ||
+            n.contains("GPU", true) || n.contains("mali", true) || n.contains("vulkan", true)
+        val shown = after.filter { t ->
+            val used = t.cpuTicks - (before[t.tid]?.cpuTicks ?: t.cpuTicks)
+            t.tid == pid || drawing(t.name) || used >= 20 || t.state == "D"
+        }
+        if (shown.isEmpty()) return@runCatching "  (couldn't read them)"
+        shown.joinToString("\n") { t ->
+            val usedMs = (t.cpuTicks - (before[t.tid]?.cpuTicks ?: t.cpuTicks)) * 10
+            val state = when (t.state) {
+                "R" -> "running"; "S" -> "waiting"; "D" -> "stuck in the kernel"; else -> t.state
+            }
+            val label = if (t.tid == pid) "main" else t.name
+            "  $label: $state, used $usedMs ms of CPU in 1 s, in ${syscallText(t.tid)}, kernel: ${wchan(t.tid)}"
+        }
+    }.getOrElse { "  (couldn't read them: ${it.javaClass.simpleName})" }
 
     // ---- Freezes ----
 
@@ -135,6 +202,7 @@ object CrashLog {
                     runCatching {
                         val stack = Looper.getMainLooper().thread.stackTrace
                         appendIfRecent(app, "\nStill stuck after 15 s. The main thread was at:\n" + stack.take(12).joinToString("\n") { "\tat $it" })
+                        appendIfRecent(app, "Drawing threads after 15 s:\n" + threadsText())
                     }
                 }
                 Thread.sleep(1_000)
@@ -156,8 +224,12 @@ object CrashLog {
             appendLine("What the app was doing:")
             appendLine(trailText(now))
             appendLine(imagesText())
-            val slow = lastSlowFrame
-            if (slow != null) appendLine("Last slow frame, ${"%.0f".format((now - lastSlowFrameAt) / 1000.0)} s before: $slow")
+            synchronized(slowFrames) {
+                for (f in slowFrames) appendLine("Slow frame, ${"%.0f".format((now - f.at) / 1000.0)} s before: ${f.text}")
+            }
+            appendLine()
+            appendLine("Drawing threads:")
+            appendLine(threadsText())
         }
         // A second freeze soon after the first would hide the first one, so keep it underneath.
         val earlier = runCatching {
