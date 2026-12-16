@@ -34,20 +34,20 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk Cordial.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Librecord.apk
 
       - name: Check the APK
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $BT"
-          "$BT/apksigner" verify --verbose --print-certs Cordial.apk
-          "$BT/aapt2" dump badging Cordial.apk | head -40
-          "$BT/zipalign" -c -P 16 -v 4 Cordial.apk | tail -3
+          "$BT/apksigner" verify --verbose --print-certs Librecord.apk
+          "$BT/aapt2" dump badging Librecord.apk | head -40
+          "$BT/zipalign" -c -P 16 -v 4 Librecord.apk | tail -3
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Cordial-apk
-          path: Cordial.apk
+          name: Librecord-apk
+          path: Librecord.apk
 
       - name: Install on an emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -58,7 +58,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
-            adb install -r Cordial.apk
+            adb install -r Librecord.apk
             adb shell monkey -p io.github.idea90.cordial -c android.intent.category.LAUNCHER 1
             sleep 10
             adb shell pidof io.github.idea90.cordial
@@ -70,8 +70,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest Cordial.apk \
+          gh release create latest Librecord.apk \
             --target "$GITHUB_SHA" \
-            --title "Cordial (latest build)" \
-            --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Download Cordial.apk below and open it on your phone to install."
+            --title "Librecord (latest build)" \
+            --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Download Librecord.apk below and open it on your phone to install."
 

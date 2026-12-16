@@ -128,7 +128,7 @@ fun SavedScreen(c: DiscordClient) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove from saved?") },
-            text = { Text("It stays on Discord. Only Cordial's saved copy goes.") },
+            text = { Text("It stays on Discord. Only Librecord's saved copy goes.") },
             confirmButton = { TextButton(onClick = { p.toggleSaved(m, m.guildId); removing = null }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )

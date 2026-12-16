@@ -474,7 +474,7 @@ private fun ServersPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccoun
         SearchPill(
             glass,
             Modifier.align(Alignment.TopCenter),
-            if (g != null) "Search ${g.name}" else "Search Cordial",
+            if (g != null) "Search ${g.name}" else "Search Librecord",
             null, null,
             onClick = { nav.push("search/" + (g?.id ?: "@me")) },
             onAccount = onAccount,

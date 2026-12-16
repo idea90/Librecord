@@ -148,7 +148,7 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         SheetLabel("Notifications")
         val level = settings?.level?.takeIf { it in 0..2 } ?: g.defaultNotifications.coerceIn(0, 1)
         levelNames.forEachIndexed { i, name -> RadioRow(name, level == i) { c.setGuildLevel(guildId, i) } }
-        SheetLabel("Folders (kept in Cordial only)")
+        SheetLabel("Folders (kept in Librecord only)")
         SheetItem(if (folder == null) "Add to a folder" else "Move to another folder", Icons2.Folder) { folderDialog = true }
         if (folder != null) {
             SheetItem("Rename folder \"${folder.name.ifBlank { "Folder" }}\"") { renameDialog = true }
@@ -295,7 +295,7 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmOut = false },
             title = { Text("Sign out of ${me.displayName}?") },
-            text = { Text(if (c.accounts.size > 1) "Cordial switches to your other account." else "You'll need your password to sign in again.") },
+            text = { Text(if (c.accounts.size > 1) "Librecord switches to your other account." else "You'll need your password to sign in again.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmOut = false; onClose()

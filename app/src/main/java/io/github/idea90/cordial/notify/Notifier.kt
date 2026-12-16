@@ -166,14 +166,14 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
             )
             sys.createNotificationChannel(
                 NotificationChannel(CH_QUIET, "Messages (silent)", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Used when sound is turned off in Cordial's settings"
+                    description = "Used when sound is turned off in Librecord's settings"
                     setSound(null, null)
                     enableVibration(false)
                 }
             )
             sys.createNotificationChannel(
                 NotificationChannel(CH_SERVICE, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                    description = "Keeps Cordial connected so messages arrive"
+                    description = "Keeps Librecord connected so messages arrive"
                     setShowBadge(false)
                 }
             )

@@ -290,8 +290,8 @@ fun MessageItem(
                         Text(
                             when {
                                 m.flags and 128 != 0 -> "$name is thinking…"
-                                m.raw != null -> "Cordial can't show this message yet. Press and hold it to copy its data."
-                                else -> "Cordial can't show this message yet."
+                                m.raw != null -> "Librecord can't show this message yet. Press and hold it to copy its data."
+                                else -> "Librecord can't show this message yet."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontStyle = FontStyle.Italic,
@@ -687,7 +687,7 @@ c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) 
                 }
                 val context = LocalContext.current
                 IconButton(onClick = {
-                    c.notice = if (saveFile(context, a.url, a.filename, false)) "Saving ${a.filename} to Downloads/Cordial." else "Couldn't save that file."
+                    c.notice = if (saveFile(context, a.url, a.filename, false)) "Saving ${a.filename} to Downloads/Librecord." else "Couldn't save that file."
                 }) { Icon(Icons2.Download, contentDescription = "Save") }
             }
         }
@@ -999,7 +999,7 @@ private fun ComponentButton(c: DiscordClient, x: Component) {
     Surface(
         onClick = {
             // Pressing a bot's button sends an interaction to the bot, so only link buttons act here.
-            if (link) uri.openUri(x.url!!) else c.notice = "Bot buttons can't be pressed in Cordial yet."
+            if (link) uri.openUri(x.url!!) else c.notice = "Bot buttons can't be pressed in Librecord yet."
         },
         enabled = !x.disabled,
         color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp),
@@ -1020,7 +1020,7 @@ private fun ComponentButton(c: DiscordClient, x: Component) {
 @Composable
 private fun ComponentSelect(c: DiscordClient, x: Component) {
     Surface(
-        onClick = { c.notice = "Bot menus can't be used in Cordial yet." },
+        onClick = { c.notice = "Bot menus can't be used in Librecord yet." },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

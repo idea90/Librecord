@@ -1352,7 +1352,7 @@ class DiscordClient(context: Context, val userAgent: String) {
             for (t in g.threads) t.lastMessageId?.let { bumpLast(t.id, it) }
         }
         for (c in r.dms) c.lastMessageId?.let { bumpLast(c.id, it) }
-        // Keep following Discord's folders until you change them in Cordial.
+        // Keep following Discord's folders until you change them in Librecord.
         val raw = r.folders
         if (raw != null && (prefs.foldersFromDiscord || prefs.serverOrder.isEmpty())) {
             prefs.setServerOrder(raw.flatMap { it.guildIds })

@@ -238,7 +238,7 @@ fun YouTubePlayer(videoId: String, thumbnail: String?, title: String?, onOpen: (
     }
 }
 
-/** Saves a file from Discord into Downloads/Cordial (or Pictures/Cordial for images). */
+/** Saves a file from Discord into Downloads/Librecord (or Pictures/Librecord for images). */
 fun saveFile(context: Context, url: String, filename: String, image: Boolean): Boolean = runCatching {
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val safe = filename.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "file" }
@@ -246,7 +246,7 @@ fun saveFile(context: Context, url: String, filename: String, image: Boolean): B
     val req = DownloadManager.Request(Uri.parse(url))
         .setTitle(safe)
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(dir, "Cordial/$safe")
+        .setDestinationInExternalPublicDir(dir, "Librecord/$safe")
     dm.enqueue(req)
     true
 }.getOrDefault(false)

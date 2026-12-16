@@ -264,7 +264,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         if (recorder.start()) { recording = true } else c.notice = "Couldn't start recording."
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else c.notice = "Cordial needs the microphone to record voice messages."
+        if (granted) startRecording() else c.notice = "Librecord needs the microphone to record voice messages."
     }
     LaunchedEffect(recording) {
         while (recording) {
@@ -711,7 +711,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
 
     viewImage?.let { url -> ImageViewer(url, onSave = {
         val name = Uri.parse(url).lastPathSegment ?: "image.png"
-        c.notice = if (saveFile(context, url, name, true)) "Saving $name to Pictures/Cordial." else "Couldn't save that image."
+        c.notice = if (saveFile(context, url, name, true)) "Saving $name to Pictures/Librecord." else "Couldn't save that image."
     }) { viewImage = null } }
 }
 

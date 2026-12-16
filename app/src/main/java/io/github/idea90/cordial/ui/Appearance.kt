@@ -53,7 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.idea90.cordial.data.DiscordClient
 
-/** Everything about how Cordial looks, with a live preview at the top. */
+/** Everything about how Librecord looks, with a live preview at the top. */
 @Composable
 fun AppearanceScreen(c: DiscordClient) {
     val nav = LocalNav.current
@@ -226,7 +226,7 @@ fun AppearanceScreen(c: DiscordClient) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset the look?") },
-            text = { Text("Colors, text, shapes and message layout go back to how Cordial starts. Quick reactions stay.") },
+            text = { Text("Colors, text, shapes and message layout go back to how Librecord starts. Quick reactions stay.") },
             confirmButton = { TextButton(onClick = { p.resetLook(); confirmReset = false }) { Text("Reset") } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )

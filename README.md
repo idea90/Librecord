@@ -1,8 +1,8 @@
-# Cordial
+# Librecord
 
 A Discord client for Android with its own look: flat, dark and blue, built with Jetpack Compose.
 
-**Heads-up:** Discord's terms don't allow third-party clients. Using Cordial with your account could get it banned.
+**Heads-up:** Discord's terms don't allow third-party clients. Using Librecord with your account could get it banned.
 
 ## What it does
 - Sign in inside the app with email or phone and password, including two-factor codes (authenticator, text or backup code). If Discord asks for a captcha, a small captcha check shows in the app. A token sign-in is there as a fallback.
@@ -15,7 +15,7 @@ A Discord client for Android with its own look: flat, dark and blue, built with 
 Not yet: voice, push notifications (needs a background connection, since there are no Google services), threads and forums, sending custom emoji, member list.
 
 ## Building
-GitHub Actions builds the APK on every push to `main` and puts it in the `latest` release as `Cordial.apk`.
+GitHub Actions builds the APK on every push to `main` and puts it in the `latest` release as `Librecord.apk`.
 Locally: `./gradlew assembleRelease` (JDK 17 and the Android SDK).
 
 The repo has a test signing key (`app/cordial.keystore`) so each build installs over the last one.

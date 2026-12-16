@@ -311,7 +311,7 @@ fun HubHome(c: DiscordClient) {
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text("Cordial", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = headerOn, letterSpacing = (-0.5).sp)
+                                    Text("Librecord", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = headerOn, letterSpacing = (-0.5).sp)
                                 }
                                 val mentionCount = c.sortedDms().sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) }
                                 Box {

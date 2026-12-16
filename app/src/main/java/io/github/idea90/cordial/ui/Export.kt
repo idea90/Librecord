@@ -52,7 +52,7 @@ object Exporter {
                 val text = buildString {
                     append(if (ch?.isDm == true) ch.title else "#" + (ch?.name ?: "chat"))
                     c.guild(gid)?.let { append(" · ").append(it.name) }
-                    append("\nExported from Cordial, ").append(all.size).append(" messages\n\n")
+                    append("\nExported from Librecord, ").append(all.size).append(" messages\n\n")
                     for (m in all) {
                         val time = runCatching { OffsetDateTime.parse(m.timestamp).atZoneSameInstant(zone).format(fmt) }.getOrDefault(m.timestamp)
                         append('[').append(time).append("] ").append(c.nameIn(gid, m.author)).append(": ")

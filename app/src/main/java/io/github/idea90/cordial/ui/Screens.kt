@@ -691,7 +691,7 @@ fun SettingsScreen(c: DiscordClient) {
                 val free = remember(resumes) { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }
                 SettingRow(
                     "Battery",
-                    if (free) "Cordial can run in the background. Good." else "Android may stop Cordial in the background. Tap to allow it.",
+                    if (free) "Librecord can run in the background. Good." else "Android may stop Librecord in the background. Tap to allow it.",
                 ) {
                     runCatching {
                         context.startActivity(
@@ -706,7 +706,7 @@ fun SettingsScreen(c: DiscordClient) {
                 var setting by remember { mutableStateOf(false) }
                 SettingRow(
                     if (p.hasLock) "Change PIN" else "App lock",
-                    if (p.hasLock) "Cordial asks for your PIN when you open it." else "Ask for a PIN when you open Cordial.",
+                    if (p.hasLock) "Librecord asks for your PIN when you open it." else "Ask for a PIN when you open Librecord.",
                 ) { setting = true }
                 if (setting) SetPinDialog(onSave = { p.setPin(it); setting = false; c.notice = "App lock is on." }, onClose = { setting = false })
             }
@@ -754,7 +754,7 @@ fun SettingsScreen(c: DiscordClient) {
             }
             item {
                 Text(
-                    "Cordial ${appVersion(context)} · not made by Discord",
+                    "Librecord ${appVersion(context)} · not made by Discord",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),

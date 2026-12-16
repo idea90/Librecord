@@ -33,7 +33,7 @@ class LiveService : Service() {
         )
         val n = NotificationCompat.Builder(this, Notifier.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Cordial is connected")
+            .setContentTitle("Librecord is connected")
             .setContentText("Keeps messages coming in. You can hide this in the notification settings.")
             .setContentIntent(open)
             .setOngoing(true)

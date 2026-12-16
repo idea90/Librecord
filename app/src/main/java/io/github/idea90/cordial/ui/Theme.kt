@@ -48,7 +48,7 @@ val AccentPresets: List<Pair<String, Int>> = listOf(
     "Slate" to 0x64748B,
 )
 
-/** The parts of Cordial's look that aren't in Material's theme. */
+/** The parts of Librecord's look that aren't in Material's theme. */
 @Immutable
 data class Look(
     val avatarShape: Shape = CircleShape,

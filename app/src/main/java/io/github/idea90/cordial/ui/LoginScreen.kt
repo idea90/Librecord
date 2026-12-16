@@ -110,7 +110,7 @@ private val HOn = Color(0xFFEAF1FF)
 private val HMu = Color(0xFFB9C6E0)
 
 /**
- * Cordial's own sign-in: a welcome page, email or phone and password, a QR code to scan with
+ * Librecord's own sign-in: a welcome page, email or phone and password, a QR code to scan with
  * the Discord app, a token, two-factor codes, and a hand-off to Discord's site to make a new account.
  */
 @Composable
@@ -297,7 +297,7 @@ fun LoginScreen(userAgent: String, onToken: (String) -> Unit, onCancel: (() -> U
                 AuthHeader(Modifier.weight(1f), onBack = if (canGoBack) ({ back() }) else null) {
                     DuetLogo(96.dp)
                     Text(
-                        "Cordial",
+                        "Librecord",
                         color = HOn, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
                         modifier = Modifier.padding(top = 22.dp),
                     )
@@ -396,7 +396,7 @@ fun LoginScreen(userAgent: String, onToken: (String) -> Unit, onCancel: (() -> U
             ) {
                 StepCard(1, Shapes2.Cookie, Color(0xFF2A4F93), "Sign up on Discord", "Opens discord.com in your browser. Pick a username, add your email and solve their check.")
                 StepCard(2, Shapes2.Clover, Color(0xFF1F5A53), "Confirm your email", "Discord sends you a link. Tap it, then come back here.")
-                StepCard(3, Shapes2.Sunny, Color(0xFF4A3770), "Log in to Cordial", "Use the email and password you just made.")
+                StepCard(3, Shapes2.Sunny, Color(0xFF4A3770), "Log in to Librecord", "Use the email and password you just made.")
                 ErrorLine(error)
                 Spacer(Modifier.height(4.dp))
                 Pill("Open Discord sign-up", icon = Icons2.OpenInNew, onClick = {

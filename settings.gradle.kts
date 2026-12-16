@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Cordial"
+rootProject.name = "Librecord"
 include(":app")

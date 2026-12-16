@@ -58,7 +58,7 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
         when {
             ch.isForum -> push("forum/$id")
             ch.type == ChannelType.VOICE || ch.type == ChannelType.STAGE ->
-                c.notice = "Voice calls aren't in Cordial yet. You can see who's in the channel from the list."
+                c.notice = "Voice calls aren't in Librecord yet. You can see who's in the channel from the list."
             ch.type == ChannelType.CATEGORY -> Unit
             else -> push("chat/$id")
         }

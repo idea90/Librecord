@@ -16,7 +16,7 @@ import io.github.idea90.cordial.data.ChannelType
 import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.ui.MainActivity
 
-/** Your top direct messages as app shortcuts: long-press Cordial's icon, or drag one to the home screen. */
+/** Your top direct messages as app shortcuts: long-press Librecord's icon, or drag one to the home screen. */
 object Shortcuts {
     private var last: List<String> = emptyList()
 

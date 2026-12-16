@@ -9,10 +9,10 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A folder of servers in the server list. Kept in Cordial only, not on your Discord account. */
+/** A folder of servers in the server list. Kept in Librecord only, not on your Discord account. */
 data class Folder(val id: String, val name: String, val guildIds: List<String>, val color: Int? = null)
 
-/** Cordial's own settings, saved on the phone and kept as Compose state. */
+/** Librecord's own settings, saved on the phone and kept as Compose state. */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("cordial_prefs", Context.MODE_PRIVATE)
     private val app = context.applicationContext
@@ -30,7 +30,7 @@ class Prefs(context: Context) {
         private set
     var notifySound by mutableStateOf(sp.getBoolean("notify_sound", true))
         private set
-    /** "blue" for Cordial's blue, "you" for Material You colors from the wallpaper. */
+    /** "blue" for Librecord's blue, "you" for Material You colors from the wallpaper. */
     var theme by mutableStateOf(sp.getString("theme", "blue") ?: "blue")
         private set
     var amoled by mutableStateOf(sp.getBoolean("amoled", false))
@@ -102,7 +102,7 @@ class Prefs(context: Context) {
         private set
     var quietTo by mutableStateOf(sp.getInt("quiet_to", 7 * 60))
         private set
-    /** Messages you saved in Cordial, newest first. Kept on the phone only. */
+    /** Messages you saved in Librecord, newest first. Kept on the phone only. */
     val saved = androidx.compose.runtime.mutableStateListOf<Message>().apply { addAll(readMessages("saved")) }
     /** Reminders waiting to go off, soonest first. */
     val reminders = androidx.compose.runtime.mutableStateListOf<Reminder>().apply { addAll(readReminders()) }
@@ -123,7 +123,7 @@ class Prefs(context: Context) {
         private set
     var lockBiometric by mutableStateOf(sp.getBoolean("lock_biometric", false))
         private set
-    /** Seconds Cordial can be in the background before it locks again. */
+    /** Seconds Librecord can be in the background before it locks again. */
     var lockDelay by mutableIntStateOf(sp.getInt("lock_delay", 60))
         private set
     val hasLock: Boolean get() = lockHash.isNotEmpty()
@@ -276,7 +276,7 @@ class Prefs(context: Context) {
         sp.edit().putString("quick_reactions", JSONArray(v).toString()).apply()
     }
 
-    /** Puts every look setting back to how Cordial ships. */
+    /** Puts every look setting back to how Librecord ships. */
     fun resetLook() {
         sp.edit().apply {
             for (k in listOf(

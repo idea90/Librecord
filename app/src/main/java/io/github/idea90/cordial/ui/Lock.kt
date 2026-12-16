@@ -55,7 +55,7 @@ private fun askBiometric(context: Context, onOk: () -> Unit) {
     runCatching {
         val exec = context.mainExecutor
         val b = BiometricPrompt.Builder(context)
-            .setTitle("Unlock Cordial")
+            .setTitle("Unlock Librecord")
             .setNegativeButton("Use PIN", exec) { _, _ -> }
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
         b.build().authenticate(CancellationSignal(), exec, object : BiometricPrompt.AuthenticationCallback() {
@@ -82,7 +82,7 @@ fun LockScreen(p: Prefs, onUnlock: () -> Unit) {
             Icon(Icons.Filled.Lock, contentDescription = null, tint = scheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(16.dp))
-        Text("Cordial is locked", style = MaterialTheme.typography.titleLarge)
+        Text("Librecord is locked", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
             if (wrong) "That PIN isn't right." else "Enter your PIN",
@@ -156,7 +156,7 @@ fun SetPinDialog(onSave: (String) -> Unit, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "4 to 12 digits. If you forget it, you'll have to clear Cordial's data and sign in again.",
+                    "4 to 12 digits. If you forget it, you'll have to clear Librecord's data and sign in again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

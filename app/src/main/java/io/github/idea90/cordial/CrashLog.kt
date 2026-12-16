@@ -30,7 +30,7 @@ object CrashLog {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val text = buildString {
             appendLine(title)
-            appendLine("Cordial ${info.versionName} on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Librecord ${info.versionName} on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine()
             append(sw.toString().take(20_000))
         }

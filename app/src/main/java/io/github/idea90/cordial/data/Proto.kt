@@ -2,7 +2,7 @@ package io.github.idea90.cordial.data
 
 /**
  * Reads the server folders out of Discord's settings, which come as protobuf
- * (PreloadedUserSettings, field 14 guild_folders). Only what Cordial needs is read.
+ * (PreloadedUserSettings, field 14 guild_folders). Only what Librecord needs is read.
  */
 object Proto {
     class Reader(private val b: ByteArray, private var pos: Int = 0, private val end: Int = b.size) {

@@ -239,7 +239,7 @@ private fun CrashScreen(text: String, onContinue: () -> Unit) {
             Modifier.fillMaxSize().padding(pad).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Cordial crashed last time", style = MaterialTheme.typography.headlineSmall)
+            Text("Librecord crashed last time", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "Copy the report below and send it, so the crash can be fixed.",
                 style = MaterialTheme.typography.bodyMedium,

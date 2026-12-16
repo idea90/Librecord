@@ -160,7 +160,7 @@ fun MediaScreen(c: DiscordClient, channelId: String) {
     viewImage?.let { url ->
         ImageViewer(url, onSave = {
             val name = Uri.parse(url).lastPathSegment ?: "image.png"
-            c.notice = if (saveFile(context, url, name, true)) "Saving $name to Pictures/Cordial." else "Couldn't save that image."
+            c.notice = if (saveFile(context, url, name, true)) "Saving $name to Pictures/Librecord." else "Couldn't save that image."
         }) { viewImage = null }
     }
 }

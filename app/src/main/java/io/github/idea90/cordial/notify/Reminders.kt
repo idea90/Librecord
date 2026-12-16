@@ -53,7 +53,7 @@ object Reminders {
     fun ensureChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CH_REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Messages you asked Cordial to remind you about"
+                description = "Messages you asked Librecord to remind you about"
             }
         )
     }

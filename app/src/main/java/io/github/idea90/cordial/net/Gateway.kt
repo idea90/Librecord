@@ -100,7 +100,7 @@ class Gateway(
             .put("capabilities", 4 or 16)
             .put(
                 "properties",
-                JSONObject().put("os", "Android").put("browser", "Cordial").put("device", "Cordial")
+                JSONObject().put("os", "Android").put("browser", "Librecord").put("device", "Librecord")
             )
             .put("compress", false)
             .put("presence", presence())

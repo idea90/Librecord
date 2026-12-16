@@ -38,7 +38,7 @@ import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.data.Guild
 import io.github.idea90.cordial.data.Cdn
 
-/** Text and files another app shared into Cordial, waiting for you to pick a chat. */
+/** Text and files another app shared into Librecord, waiting for you to pick a chat. */
 object ShareInbox {
     var text by mutableStateOf<String?>(null)
     var uris by mutableStateOf<List<Uri>>(emptyList())
