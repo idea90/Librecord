@@ -198,7 +198,10 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             }
         } else
         when {
-            route == null -> BrowseScreen(c)
+            route == null -> HubHome(c)
+            route.startsWith("server/") -> ServerScreen(c, arg)
+            route == "servers" -> AllServersScreen(c)
+            route == "jump" -> JumpScreen(c)
             route.startsWith("chat/") -> ChatScreen(c, arg, onBack = { nav.back() })
             route == "mentions" -> MentionsScreen(c)
             route.startsWith("search/") -> SearchScreen(c, arg)
@@ -211,7 +214,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("media/") -> MediaScreen(c, arg)
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
-            else -> BrowseScreen(c)
+            else -> HubHome(c)
         }
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }

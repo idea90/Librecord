@@ -343,6 +343,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var topSpace by remember { mutableStateOf(0.dp) }
     var bottomSpace by remember { mutableStateOf(0.dp) }
 
+    val chatTone = if (channel != null && !channel.isDm) rememberTone(c, channel.guildId) else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatTone provides chatTone) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().imePadding()) {
             // Messages run the full height and slide under the floating bars.
@@ -391,6 +393,15 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     .height(with(density) { WindowInsets.statusBars.getTop(density).toDp() } + 10.dp)
                     .background(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), surface.copy(alpha = 0f)))),
             )
+            // Server channels: a big header in the server's colour.
+            if (channel != null && !channel.isDm) {
+                ChannelHeader(
+                    c, channel, title, onBack,
+                    onMenu = { channelMenu = true },
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .onSizeChanged { topSpace = with(density) { it.height.toDp() } },
+                )
+            } else
             // Floating top bar.
             Column(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth()
@@ -572,6 +583,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             }
             }
         }
+    }
     }
 
     if (picker) {
@@ -842,8 +854,8 @@ private fun Composer(
                     GlassSurface(
                         glass,
                         Modifier.size(48.dp),
-                        shape = CircleShape,
-                        cornerRadius = 24.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        cornerRadius = 18.dp,
                         elevation = 6.dp,
                         onClick = onAttach,
                         contentAlignment = Alignment.Center,
@@ -879,26 +891,29 @@ private fun Composer(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 )
                 }
-                val sendShape = RoundedCornerShape(16.dp)
+                val sendShape = Shapes2.Cookie
+                val tone = LocalChatTone.current
+                val sendBg = tone?.card ?: MaterialTheme.colorScheme.primary
+                val sendFg = tone?.on ?: MaterialTheme.colorScheme.onPrimary
                 if (empty && editing == null && canAttach) {
                     IconButton(
                         onClick = onMic,
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = sendBg,
+                            contentColor = sendFg,
                         ),
-                        modifier = Modifier.size(48.dp).clip(sendShape),
+                        modifier = Modifier.size(50.dp).clip(sendShape),
                     ) { Icon(Icons2.Mic, contentDescription = "Record a voice message") }
                 } else {
                     IconButton(
                         onClick = onSend,
                         enabled = !empty,
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = sendBg,
+                            contentColor = sendFg,
                             disabledContainerColor = round,
                         ),
-                        modifier = Modifier.size(48.dp).clip(sendShape),
+                        modifier = Modifier.size(50.dp).clip(sendShape),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save" else "Send")
                     }

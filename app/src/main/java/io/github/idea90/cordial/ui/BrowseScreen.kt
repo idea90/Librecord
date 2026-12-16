@@ -373,7 +373,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClick: () -> Unit) {
+internal fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClick: () -> Unit) {
     val muted = c.isChannelMuted(ch)
     val mentions = c.mentions(ch)
     val unread = (c.isUnread(ch) && !muted) || mentions > 0
@@ -441,7 +441,7 @@ private fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongClic
 }
 
 @Composable
-private fun UnreadPill(text: String) {
+internal fun UnreadPill(text: String) {
     Box(
         Modifier.padding(start = 8.dp).height(22.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary)
             .padding(horizontal = 7.dp),
@@ -711,7 +711,7 @@ private val shownTypes = setOf(
 
 
 @Composable
-private fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit, onMenu: (Channel) -> Unit) {
+internal fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit, onMenu: (Channel) -> Unit) {
     val collapsed = remember(g.id) { mutableStateMapOf<String, Boolean>() }
     val hideNsfw = c.prefs.hideNsfw
     val groups = ordered(

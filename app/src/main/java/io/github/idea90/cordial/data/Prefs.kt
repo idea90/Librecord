@@ -72,6 +72,24 @@ class Prefs(context: Context) {
     /** DMs pinned to the top of Chats, in order. */
     var pinnedChats by mutableStateOf(readList("pinned_chats"))
         private set
+    /** Servers pinned as cards on the home screen, in order. */
+    var pinnedServers by mutableStateOf(readList("pinned_servers"))
+        private set
+    /** Servers you opened lately, newest first. */
+    var recentServers by mutableStateOf(readList("recent_servers"))
+        private set
+    /** Pins or unpins a server card. Returns true when it is now pinned. */
+    fun togglePinnedServer(id: String): Boolean {
+        val on = id !in pinnedServers
+        pinnedServers = if (on) pinnedServers + id else pinnedServers - id
+        sp.edit().putString("pinned_servers", JSONArray(pinnedServers).toString()).apply()
+        return on
+    }
+    fun touchServer(id: String) {
+        if (recentServers.firstOrNull() == id) return
+        recentServers = (listOf(id) + recentServers.filter { it != id }).take(12)
+        sp.edit().putString("recent_servers", JSONArray(recentServers).toString()).apply()
+    }
     /** Unsent text for each channel, kept when you leave it. */
     val drafts = androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(readMap("drafts")) }
     /** Words that notify you anywhere they're said, unless the channel is muted. */

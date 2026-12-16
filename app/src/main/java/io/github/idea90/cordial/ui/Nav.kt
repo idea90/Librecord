@@ -53,7 +53,7 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
             c.fetchChannel(id) { found -> if (found != null) openChannel(found.id) else c.notice = "You can't open that channel." }
             return
         }
-        ch.guildId?.let { place = it }
+        ch.guildId?.let { place = it; c.prefs.touchServer(it) }
         ch.guildId?.let { gid -> if (!ch.isForum && ch.type != ChannelType.VOICE && ch.type != ChannelType.STAGE) lastChannel[gid] = ch.parentId?.takeIf { ch.isThread } ?: ch.id }
         when {
             ch.isForum -> push("forum/$id")

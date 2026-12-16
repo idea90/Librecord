@@ -216,7 +216,7 @@ fun MessageItem(
                 bottomStart = (if (mine) 18 else 6).let { (it * look.radius).dp },
                 bottomEnd = (if (mine) 6 else 18).let { (it * look.radius).dp },
             )
-            val bubbleColor = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+            val bubbleColor = if (mine) LocalChatTone.current?.card ?: MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
             Row(horizontalArrangement = if (bubbles && mine) Arrangement.End else Arrangement.Start) {
                 if (compact || (bubbles && mine)) {
                     // Compact: time and name on the same line as the text. Bubbles: no avatar on your own.
