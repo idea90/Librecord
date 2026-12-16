@@ -127,7 +127,6 @@ class Prefs(context: Context) {
     var lockDelay by mutableIntStateOf(sp.getInt("lock_delay", 60))
         private set
     val hasLock: Boolean get() = lockHash.isNotEmpty()
-        private set
     /** system, 12 or 24. */
     var clock by mutableStateOf(sp.getString("clock", "system") ?: "system")
         private set
