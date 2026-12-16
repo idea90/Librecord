@@ -122,15 +122,6 @@ fun AppearanceScreen(c: DiscordClient) {
                 }
             }
             if (dark) item { SwitchRow("AMOLED black", "Pure black backgrounds for OLED screens.", p.amoled) { p.setAmoled(it) } }
-            item {
-                SwitchRow(
-                    "Liquid Glass",
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) "Frosted glass on the floating bars and buttons."
-                    else "Frosted glass needs Android 12 or newer. The bars stay solid on this phone.",
-                    p.liquidGlass,
-                    enabled = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
-                ) { p.setLiquidGlass(it) }
-            }
 
             item { SectionLabel("Text") }
             item {

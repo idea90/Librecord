@@ -279,8 +279,6 @@ fun HubHome(c: DiscordClient) {
     val nav = LocalNav.current
     var accountSheet by remember { mutableStateOf(false) }
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
-    val glassState = rememberGlassState()
-    val glass = if (glassOn(c)) glassState else null
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val headerBg = if (dark) Color(0xFF16233D) else scheme.primaryContainer
@@ -295,7 +293,7 @@ fun HubHome(c: DiscordClient) {
                 val pinned = c.prefs.pinnedChats
                 val ordered = dms.filter { it.id in pinned }.sortedBy { pinned.indexOf(it.id) } + dms.filter { it.id !in pinned }
                 LazyColumn(
-                    Modifier.fillMaxSize().glassSource(glass),
+                    Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 112.dp + with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }),
                 ) {
                     item(key = "header") {
@@ -367,11 +365,9 @@ fun HubHome(c: DiscordClient) {
                     .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.weight(1f).height(64.dp),
                     shape = RoundedCornerShape(32.dp),
-                    cornerRadius = 32.dp,
                     onClick = { nav.push("jump") },
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {

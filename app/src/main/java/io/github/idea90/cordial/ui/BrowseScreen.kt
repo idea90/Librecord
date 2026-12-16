@@ -106,15 +106,13 @@ fun BrowseScreen(c: DiscordClient) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
-            val glassState = rememberGlassState()
-            val glass = if (glassOn(c)) glassState else null
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     !c.ready -> CenterNote("Loading your servers…", loading = true)
-                    onChats -> ChatsPane(c, nav, glass, onAccount = { accountSheet = true }, onMenu = { channelMenu = it })
-                    else -> ServersPane(c, nav, glass, onAccount = { accountSheet = true }, onGuildMenu = { guildMenu = it }, onMenu = { channelMenu = it })
+                    onChats -> ChatsPane(c, nav, onAccount = { accountSheet = true }, onMenu = { channelMenu = it })
+                    else -> ServersPane(c, nav, onAccount = { accountSheet = true }, onGuildMenu = { guildMenu = it }, onMenu = { channelMenu = it })
                 }
-                BottomTabs(c, nav, glass, onChats, onYou = { accountSheet = true }, modifier = Modifier.align(Alignment.BottomCenter))
+                BottomTabs(c, nav, onChats, onYou = { accountSheet = true }, modifier = Modifier.align(Alignment.BottomCenter))
             }
         }
     }
@@ -137,15 +135,13 @@ fun ConnectionBar(state: Gateway.State) {
 }
 
 @Composable
-private fun BottomTabs(c: DiscordClient, nav: Nav, glass: GlassState?, onChats: Boolean, onYou: () -> Unit, modifier: Modifier = Modifier) {
+private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -> Unit, modifier: Modifier = Modifier) {
     val dmMentions = c.sortedDms().sumOf { c.mentions(it) }
     val serverMentions = c.guilds.sumOf { c.guildMentions(it) }
     val pill = RoundedCornerShape(34.dp)
-    GlassSurface(
-        glass,
+    FloatingSurface(
         modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().height(68.dp),
         shape = pill,
-        cornerRadius = 34.dp,
     ) {
         Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             TabItem("Chats", onChats, Modifier.weight(1f), onClick = { nav.place = "@me" }) {
@@ -215,7 +211,6 @@ private fun TabBadge(count: Int, dot: Boolean, icon: @Composable () -> Unit) {
 /** The pill-shaped bar on top: a search field with your avatar at the end. */
 @Composable
 private fun SearchPill(
-    glass: GlassState?,
     modifier: Modifier,
     placeholder: String,
     query: String?,
@@ -224,11 +219,9 @@ private fun SearchPill(
     onAccount: () -> Unit,
     me: io.github.idea90.cordial.data.User?,
 ) {
-    GlassSurface(
-        glass,
+    FloatingSurface(
         modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp).fillMaxWidth().height(56.dp),
         shape = RoundedCornerShape(28.dp),
-        cornerRadius = 28.dp,
         onClick = onClick,
     ) {
     Row(
@@ -265,7 +258,7 @@ private fun SearchPill(
 // ---------- Chats ----------
 
 @Composable
-private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
+private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val pins = c.prefs.pinnedChats
@@ -281,9 +274,9 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
         .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         .filter { !unreadOnly || (c.isUnread(it) && !c.isChannelMuted(it)) || c.mentions(it) > 0 }
     val incoming = c.relationships.count { it.type == 3 }
-    val bottom = glassTabSpace()
+    val bottom = floatTabSpace()
     Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().glassSource(glass), contentPadding = PaddingValues(top = GlassTopSpace, bottom = bottom + 72.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = FloatTopSpace, bottom = bottom + 72.dp)) {
             item(key = "chips") {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -352,14 +345,11 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount:
                     }
                 }
             }
-        SearchPill(glass, Modifier.align(Alignment.TopCenter), "Search chats and channels", query, { query = it }, null, onAccount, c.me)
-        GlassSurface(
-            glass,
+        SearchPill(Modifier.align(Alignment.TopCenter), "Search chats and channels", query, { query = it }, null, onAccount, c.me)
+        FloatingSurface(
             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 4.dp).height(56.dp),
             shape = RoundedCornerShape(28.dp),
-            cornerRadius = 28.dp,
-            tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            fallback = MaterialTheme.colorScheme.primaryContainer,
+            color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             onClick = { nav.push("friends") },
         ) {
@@ -456,23 +446,22 @@ internal fun UnreadPill(text: String) {
 private fun railKey(e: RailEntry) = "e:" + e.key
 
 @Composable
-private fun ServersPane(c: DiscordClient, nav: Nav, glass: GlassState?, onAccount: () -> Unit, onGuildMenu: (String) -> Unit, onMenu: (Channel) -> Unit) {
+private fun ServersPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onGuildMenu: (String) -> Unit, onMenu: (Channel) -> Unit) {
     val g = c.guild(nav.place)
-    val bottom = glassTabSpace()
+    val bottom = floatTabSpace()
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize().glassSource(glass)) {
-            ServerRail(c, nav, onGuildMenu, top = GlassTopSpace, bottom = bottom)
+        Row(Modifier.fillMaxSize()) {
+            ServerRail(c, nav, onGuildMenu, top = FloatTopSpace, bottom = bottom)
             Surface(
                 Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp, top = 8.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
                 if (g == null) CenterNote("Pick a server on the left.")
-                else ChannelList(c, g, nav, top = GlassTopSpace - 8.dp, bottom = bottom, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
+                else ChannelList(c, g, nav, top = FloatTopSpace - 8.dp, bottom = bottom, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
             }
         }
         SearchPill(
-            glass,
             Modifier.align(Alignment.TopCenter),
             if (g != null) "Search ${g.name}" else "Search Librecord",
             null, null,

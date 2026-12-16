@@ -127,8 +127,6 @@ class Prefs(context: Context) {
     var lockDelay by mutableIntStateOf(sp.getInt("lock_delay", 60))
         private set
     val hasLock: Boolean get() = lockHash.isNotEmpty()
-    /** Frosted glass on the floating bars and buttons. */
-    var liquidGlass by mutableStateOf(sp.getBoolean("liquid_glass", true))
         private set
     /** system, 12 or 24. */
     var clock by mutableStateOf(sp.getString("clock", "system") ?: "system")
@@ -267,7 +265,6 @@ class Prefs(context: Context) {
         drafts.forEach { (k, v) -> o.put(k, v) }
         sp.edit().putString("drafts", o.toString()).apply()
     }
-    @JvmName("changeLiquidGlass") fun setLiquidGlass(v: Boolean) { liquidGlass = v; sp.edit().putBoolean("liquid_glass", v).apply() }
     @JvmName("changeRoleColors") fun setRoleColors(v: Boolean) { roleColors = v; sp.edit().putBoolean("role_colors", v).apply() }
     @JvmName("changeClock") fun setClock(v: String) { clock = v; sp.edit().putString("clock", v).apply() }
     @JvmName("changeSwipeGestures") fun setSwipeGestures(v: Boolean) { swipeGestures = v; sp.edit().putBoolean("swipe_gestures", v).apply() }

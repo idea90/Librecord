@@ -51,7 +51,7 @@ object CrashLog {
                             else "The app froze: the main thread was stuck for over 5 seconds"
                         )
                         e.stackTrace = stack
-                        write(app, if (drawing) "Froze while drawing" else "Froze on the main thread", e, glassNote(app, drawing))
+                        write(app, if (drawing) "Froze while drawing" else "Froze on the main thread", e)
                     }
                 }
                 Thread.sleep(1_000)
@@ -64,29 +64,13 @@ object CrashLog {
         runCatching { write(context.applicationContext, "Caught in $where", e) }
     }
 
-    /**
-     * Says whether Liquid Glass was on. Its live blur is the heaviest drawing in the app, so after a
-     * freeze while drawing it's turned off, which also shows whether it was the cause.
-     */
-    private fun glassNote(app: Context, drawing: Boolean): String? {
-        val cordial = app as? CordialApp ?: return null
-        if (!cordial.clientBuilt) return null
-        val prefs = cordial.client.prefs
-        if (!prefs.liquidGlass) return "Liquid Glass: off"
-        if (!drawing) return "Liquid Glass: on"
-        prefs.setLiquidGlass(false)
-        return "Liquid Glass: was on, and has been turned off because the app froze while drawing. " +
-            "Turn it back on in Settings, Appearance. If freezes keep happening with it off, it wasn't the cause."
-    }
-
-    private fun write(context: Context, title: String, e: Throwable, note: String? = null) {
+    private fun write(context: Context, title: String, e: Throwable) {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val text = buildString {
             appendLine(title)
             appendLine("Librecord ${info.versionName} on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
-            note?.let { appendLine(it) }
             appendLine()
             append(sw.toString().take(20_000))
         }

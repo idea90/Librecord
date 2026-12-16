@@ -337,8 +337,6 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val prefix = if (channel != null && !channel.isDm && !channel.isThread) "# " else if (channel?.isThread == true) "" else "@ "
     val isGuildText = channel != null && !channel.isDm
 
-    val glassState = rememberGlassState()
-    val glass = if (glassOn(c)) glassState else null
     val density = LocalDensity.current
     var topSpace by remember { mutableStateOf(0.dp) }
     var bottomSpace by remember { mutableStateOf(0.dp) }
@@ -351,7 +349,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
-                modifier = Modifier.fillMaxSize().glassSource(glass).then(wallpaperModifier(c)),
+                modifier = Modifier.fillMaxSize().then(wallpaperModifier(c)),
                 contentPadding = PaddingValues(top = topSpace + 4.dp, bottom = bottomSpace + 8.dp),
             ) {
                     items(rows, key = { it.key }) { row ->
@@ -408,11 +406,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     .onSizeChanged { topSpace = with(density) { it.height.toDp() } }
                     .statusBarsPadding(),
             ) {
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().height(62.dp),
                     shape = RoundedCornerShape(31.dp),
-                    cornerRadius = 31.dp,
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
@@ -466,13 +462,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             val newIndex = rows.indexOfFirst { it is Row2.NewLine }
             val lastVisible by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
             if (newIndex >= 0 && lastVisible < newIndex) {
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.align(Alignment.TopCenter).padding(top = topSpace + 8.dp),
                     shape = RoundedCornerShape(20.dp),
-                    cornerRadius = 20.dp,
-                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    fallback = MaterialTheme.colorScheme.primaryContainer,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { scope.launch { listState.animateScrollToItem(newIndex) } },
                 ) {
@@ -485,13 +478,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             }
 
             if (c.hasNewer[channelId] == true) {
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = bottomSpace + 12.dp),
                     shape = RoundedCornerShape(20.dp),
-                    cornerRadius = 20.dp,
-                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    fallback = MaterialTheme.colorScheme.primaryContainer,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = { c.jumpToPresent(channelId); scope.launch { listState.scrollToItem(0) } },
                 ) {
@@ -502,11 +492,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     }
                 }
             } else if (listState.firstVisibleItemIndex > 12) {
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomSpace + 12.dp).size(44.dp),
                     shape = CircleShape,
-                    cornerRadius = 22.dp,
                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Go to newest") }
@@ -517,7 +505,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
             ) {
-            TypingLine(c, channelId, glass)
+            TypingLine(c, channelId)
 
             if (channel != null && !c.canSend(channel)) {
                 Text(
@@ -541,7 +529,6 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 val suggestions = remember(text, channelId) { suggestionsFor(c, channel, text) }
                 SuggestionBar(c, suggestions) { text = applySuggestion(text, it) }
                 Composer(
-                    glass = glass,
                     text = text,
                     onText = {
                         text = it
@@ -741,7 +728,6 @@ private fun RecordingBar(seconds: Int, level: Float, onCancel: () -> Unit, onSen
 
 @Composable
 private fun Composer(
-    glass: GlassState?,
     text: String,
     onText: (String) -> Unit,
     placeholder: String,
@@ -762,11 +748,10 @@ private fun Composer(
     val set: (TextFieldValue) -> Unit = { tfv = it; onText(it.text) }
     val context = LocalContext.current
     val latestValue by rememberUpdatedState(value)
-    Surface(color = if (glass == null) MaterialTheme.colorScheme.surface else Color.Transparent) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             if (text.isNotEmpty()) {
                 FormatBar(
-                    glass,
                     onWrap = { mark ->
                         val t = value.text
                         val s = minOf(value.selection.start, value.selection.end).coerceIn(0, t.length)
@@ -796,11 +781,9 @@ private fun Composer(
                 )
             }
             if (replyTo != null || editing != null || uploads.isNotEmpty()) {
-            GlassSurface(
-                glass,
+            FloatingSurface(
                 Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                cornerRadius = 20.dp,
                 elevation = 4.dp,
             ) {
             Column {
@@ -851,21 +834,17 @@ private fun Composer(
                 val empty = text.isBlank() && uploads.isEmpty()
                 val round = MaterialTheme.colorScheme.surfaceContainerHigh
                 if (editing == null && canAttach) {
-                    GlassSurface(
-                        glass,
+                    FloatingSurface(
                         Modifier.size(48.dp),
                         shape = RoundedCornerShape(18.dp),
-                        cornerRadius = 18.dp,
                         elevation = 6.dp,
                         onClick = onAttach,
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Add, contentDescription = "Attach files") }
                 }
-                GlassSurface(
-                    glass,
+                FloatingSurface(
                     Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(24.dp),
-                    cornerRadius = 24.dp,
                     elevation = 6.dp,
                 ) {
                 TextField(
@@ -950,12 +929,10 @@ private fun NewDivider() {
 
 /** Buttons that wrap the selected text in Markdown. */
 @Composable
-private fun FormatBar(glass: GlassState?, onWrap: (String) -> Unit, onQuote: () -> Unit, onTime: () -> Unit) {
-    GlassSurface(
-        glass,
+private fun FormatBar(onWrap: (String) -> Unit, onQuote: () -> Unit, onTime: () -> Unit) {
+    FloatingSurface(
         Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
         shape = RoundedCornerShape(18.dp),
-        cornerRadius = 18.dp,
         elevation = 4.dp,
     ) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -996,7 +973,7 @@ private fun markFor(label: String) = when (label) {
 }
 
 @Composable
-private fun TypingLine(c: DiscordClient, channelId: String, glass: GlassState?) {
+private fun TypingLine(c: DiscordClient, channelId: String) {
     val names = c.typing[channelId].orEmpty().map { it.name }
     if (names.isEmpty()) return
     val text = when (names.size) {
@@ -1004,11 +981,9 @@ private fun TypingLine(c: DiscordClient, channelId: String, glass: GlassState?) 
         2 -> "${names[0]} and ${names[1]} are typing…"
         else -> "Several people are typing…"
     }
-    GlassSurface(
-        glass,
+    FloatingSurface(
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
         shape = RoundedCornerShape(14.dp),
-        cornerRadius = 14.dp,
         elevation = 2.dp,
     ) {
         Text(
