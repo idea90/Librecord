@@ -1,12 +1,19 @@
 package io.github.idea90.cordial
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.FrameMetrics
+import android.view.Window
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 
-/** Saves the last crash so the app can show it on the next launch. */
+/** Saves the last crash or freeze so the app can show it on the next launch. */
 object CrashLog {
     private fun file(context: Context) = File(context.filesDir, "last-crash.txt")
 
@@ -19,39 +26,95 @@ object CrashLog {
         }
     }
 
+    // ---- A short trail of what the app was doing, for freeze reports ----
+
+    private class Step(val at: Long, val what: String)
+    private val trail = ArrayDeque<Step>()
+
+    /** Notes what the app is doing, such as "chat opened". Never put names or message text here. */
+    fun mark(what: String) {
+        synchronized(trail) {
+            trail.addLast(Step(SystemClock.uptimeMillis(), what))
+            while (trail.size > 15) trail.removeFirst()
+        }
+    }
+
+    private fun trailText(now: Long): String = synchronized(trail) {
+        if (trail.isEmpty()) "  (nothing noted)"
+        else trail.joinToString("\n") { "  ${"%.1f".format((now - it.at) / 1000.0)} s before: ${it.what}" }
+    }
+
+    // ---- Frame timings, from Android, for frames that took over a second ----
+
+    @Volatile private var lastSlowFrame: String? = null
+    @Volatile private var lastSlowFrameAt = 0L
+    private val frameThread by lazy { HandlerThread("frame-watch").apply { start() } }
+
+    /**
+     * Records how long each part of a slow frame took. When the main thread waits on drawing, this
+     * shows whether the time went to syncing (uploading images), issuing commands, or the GPU.
+     */
+    fun watchFrames(activity: Activity) {
+        val app = activity.applicationContext
+        runCatching {
+            activity.window.addOnFrameMetricsAvailableListener(
+                Window.OnFrameMetricsAvailableListener { _, m, dropped ->
+                    val total = m.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000
+                    if (total < 1_000) return@OnFrameMetricsAvailableListener
+                    fun ms(id: Int) = m.getMetric(id) / 1_000_000
+                    val gpu = if (Build.VERSION.SDK_INT >= 31) "${ms(FrameMetrics.GPU_DURATION)} ms" else "unknown"
+                    val text = "A frame took $total ms. Waiting to start ${ms(FrameMetrics.UNKNOWN_DELAY_DURATION)} ms, " +
+                        "input ${ms(FrameMetrics.INPUT_HANDLING_DURATION)} ms, animation ${ms(FrameMetrics.ANIMATION_DURATION)} ms, " +
+                        "layout ${ms(FrameMetrics.LAYOUT_MEASURE_DURATION)} ms, draw ${ms(FrameMetrics.DRAW_DURATION)} ms, " +
+                        "sync ${ms(FrameMetrics.SYNC_DURATION)} ms, commands ${ms(FrameMetrics.COMMAND_ISSUE_DURATION)} ms, " +
+                        "swap ${ms(FrameMetrics.SWAP_BUFFERS_DURATION)} ms, GPU $gpu. Frames dropped before it: $dropped."
+                    lastSlowFrame = text
+                    lastSlowFrameAt = SystemClock.uptimeMillis()
+                    // A freeze reported in the last two minutes gets this added: the frame that froze
+                    // only reports its timings once it's done.
+                    appendIfRecent(app, "\n$text")
+                },
+                Handler(frameThread.looper),
+            )
+        }
+    }
+
+    // ---- Freezes ----
+
     /**
      * Watches for the app freezing: if the main thread doesn't answer for 5 seconds, saves what it
      * was doing, so the next launch can show it (Android's "isn't responding" leaves no trace).
+     * Then notes a second look if it's still stuck at 15 seconds, and how long it took to recover.
      */
     fun watchMainThread(context: Context) {
         val app = context.applicationContext
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val main = Handler(Looper.getMainLooper())
         Thread({
             val answered = java.util.concurrent.atomic.AtomicBoolean(true)
             var waitingSince = 0L
             var saved = false
+            var lookedAgain = false
             while (true) {
+                // uptimeMillis stops while the phone sleeps. The wall clock doesn't, so after the
+                // screen went off and the phone napped, a wall-clock check called it a freeze.
+                val now = SystemClock.uptimeMillis()
                 if (answered.get()) {
+                    if (saved) {
+                        appendIfRecent(app, "\nThe main thread answered again after about ${"%.1f".format((now - waitingSince) / 1000.0)} s.")
+                    }
                     answered.set(false)
                     saved = false
-                    // uptimeMillis stops while the phone sleeps. The wall clock doesn't, so after the
-                    // screen went off and the phone napped, a wall-clock check called it a freeze.
-                    waitingSince = android.os.SystemClock.uptimeMillis()
+                    lookedAgain = false
+                    waitingSince = now
                     main.post { answered.set(true) }
-                } else if (!saved && android.os.SystemClock.uptimeMillis() - waitingSince > 5_000) {
+                } else if (!saved && now - waitingSince > 5_000) {
                     saved = true
+                    runCatching { reportFreeze(app, now) }
+                } else if (saved && !lookedAgain && now - waitingSince > 15_000) {
+                    lookedAgain = true
                     runCatching {
-                        val t = android.os.Looper.getMainLooper().thread
-                        val stack = t.stackTrace
-                        // Stuck inside HardwareRenderer means the main thread was waiting for Android's
-                        // drawing thread (and the GPU), not running the app's own code.
-                        val drawing = stack.any { it.className == "android.graphics.HardwareRenderer" || it.className == "android.view.ThreadedRenderer" }
-                        val e = IllegalStateException(
-                            if (drawing) "The app froze while drawing: the main thread waited over 5 seconds for the drawing thread"
-                            else "The app froze: the main thread was stuck for over 5 seconds"
-                        )
-                        e.stackTrace = stack
-                        write(app, if (drawing) "Froze while drawing" else "Froze on the main thread", e)
+                        val stack = Looper.getMainLooper().thread.stackTrace
+                        appendIfRecent(app, "\nStill stuck after 15 s. The main thread was at:\n" + stack.take(12).joinToString("\n") { "\tat $it" })
                     }
                 }
                 Thread.sleep(1_000)
@@ -59,12 +122,39 @@ object CrashLog {
         }, "freeze-watch").apply { isDaemon = true }.start()
     }
 
+    private fun reportFreeze(app: Context, now: Long) {
+        val stack = Looper.getMainLooper().thread.stackTrace
+        // Stuck inside HardwareRenderer means the main thread was waiting for Android's drawing
+        // thread (and the GPU), not running the app's own code.
+        val drawing = stack.any { it.className == "android.graphics.HardwareRenderer" || it.className == "android.view.ThreadedRenderer" }
+        val e = IllegalStateException(
+            if (drawing) "The app froze while drawing: the main thread waited over 5 seconds for the drawing thread"
+            else "The app froze: the main thread was stuck for over 5 seconds"
+        )
+        e.stackTrace = stack
+        val extra = buildString {
+            appendLine("What the app was doing:")
+            appendLine(trailText(now))
+            val slow = lastSlowFrame
+            if (slow != null) appendLine("Last slow frame, ${"%.0f".format((now - lastSlowFrameAt) / 1000.0)} s before: $slow")
+        }
+        write(app, if (drawing) "Froze while drawing" else "Froze on the main thread", e, extra)
+    }
+
     /** Records a problem that was caught, so it still shows up. */
     fun note(context: Context, where: String, e: Throwable) {
         runCatching { write(context.applicationContext, "Caught in $where", e) }
     }
 
-    private fun write(context: Context, title: String, e: Throwable) {
+    /** Adds a line to the report, if one was written in the last two minutes. */
+    private fun appendIfRecent(context: Context, text: String) {
+        runCatching {
+            val f = file(context)
+            if (f.exists() && System.currentTimeMillis() - f.lastModified() < 120_000) f.appendText(text + "\n")
+        }
+    }
+
+    private fun write(context: Context, title: String, e: Throwable, extra: String? = null) {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -72,6 +162,7 @@ object CrashLog {
             appendLine(title)
             appendLine("Librecord ${info.versionName} on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine()
+            if (extra != null) { append(extra); appendLine() }
             append(sw.toString().take(20_000))
         }
         file(context).writeText(text)

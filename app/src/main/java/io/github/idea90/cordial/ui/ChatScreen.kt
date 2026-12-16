@@ -182,6 +182,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
     var remindFor by remember { mutableStateOf<Message?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewImage != null) {
+        if (viewImage != null) io.github.idea90.cordial.CrashLog.mark("image viewer opened")
+    }
     var picker by remember { mutableStateOf(false) }
     var reactPicker by remember { mutableStateOf<Message?>(null) }
     var channelMenu by remember { mutableStateOf(false) }
@@ -223,7 +226,17 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     DisposableEffect(channelId) {
         c.openChannelId = channelId
         c.loadMessages(channelId)
+        // Only the kind of chat goes in the freeze trail, never its name.
+        val kind = c.channel(channelId)?.let { ch ->
+            when {
+                ch.isDm -> if (ch.type == ChannelType.GROUP_DM) "group chat" else "direct message"
+                ch.isThread -> "thread"
+                else -> "server channel"
+            }
+        } ?: "chat"
+        io.github.idea90.cordial.CrashLog.mark("$kind opened, ${c.messagesOf(channelId).size} messages already loaded")
         onDispose {
+            io.github.idea90.cordial.CrashLog.mark("$kind closed")
             if (c.openChannelId == channelId) c.openChannelId = null
             recorder.cancel()
         }

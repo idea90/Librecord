@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingChannel = target(intent)
         if (savedInstanceState == null) ShareInbox.take(intent)
+        CrashLog.watchFrames(this)
         setContent {
             var crash by remember { mutableStateOf(CrashLog.read(this@MainActivity)) }
             val report = crash
@@ -142,6 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        CrashLog.mark("app shown")
         if (loaded) whenStarted()
     }
 
@@ -154,6 +156,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         leftAt = System.currentTimeMillis()
+        CrashLog.mark("app hidden")
         if (loaded) client.visible = false
         super.onStop()
     }
