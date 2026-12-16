@@ -36,10 +36,11 @@ class Prefs(context: Context) {
     var amoled by mutableStateOf(sp.getBoolean("amoled", false))
         private set
     var textScale by mutableFloatStateOf(sp.getFloat("text_scale", 1f))
+        private set
     /** How big the whole app is drawn: "compact", "default" or "comfortable". */
     var uiSize by mutableStateOf(sp.getString("ui_size", "default") ?: "default")
-    @JvmName("changeUiSize") fun setUiSize(v: String) { uiSize = v; sp.edit().putString("ui_size", v).apply() }
         private set
+    @JvmName("changeUiSize") fun setUiSize(v: String) { uiSize = v; sp.edit().putString("ui_size", v).apply() }
     /** cozy, compact or bubbles. */
     var messageStyle by mutableStateOf(sp.getString("message_style", null) ?: if (sp.getBoolean("compact", false)) "compact" else "cozy")
         private set
