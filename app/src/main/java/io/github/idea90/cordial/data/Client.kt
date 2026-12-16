@@ -1403,6 +1403,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
         saveAccount()
         ready = true
+        io.github.idea90.cordial.CrashLog.mark("signed in, ${guilds.size} servers, ${dms.size} DMs")
         openChannelId?.let { if (messageLists[it]?.isNotEmpty() == true && hasNewer[it] != true) refreshLatest(it) }
     }
 

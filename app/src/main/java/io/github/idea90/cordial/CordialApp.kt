@@ -81,6 +81,12 @@ class CordialApp : Application(), ImageLoaderFactory {
             })
             add(VideoFrameDecoder.Factory())
         }
+        // Pictures stay in normal memory instead of being moved into the GPU's memory. On the
+        // Pixel 9, the drawing thread stalled for 18 seconds at a time with almost nothing to
+        // draw, right when sign-in loads dozens of icons at once. Moving each picture into GPU
+        // memory competes with the drawing thread for the GPU, so this takes that out.
+        .allowHardware(false)
+        .eventListener(CrashLog.imageListener)
         .crossfade(true)
         .build()
 }

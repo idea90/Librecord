@@ -44,6 +44,26 @@ object CrashLog {
         else trail.joinToString("\n") { "  ${"%.1f".format((now - it.at) / 1000.0)} s before: ${it.what}" }
     }
 
+    // ---- How many pictures were loading, for freeze reports ----
+
+    private val imagesLoading = java.util.concurrent.atomic.AtomicInteger()
+    private val imagesDone = java.util.concurrent.atomic.AtomicInteger()
+    private val imagesFailed = java.util.concurrent.atomic.AtomicInteger()
+
+    val imageListener = object : coil.EventListener {
+        override fun onStart(request: coil.request.ImageRequest) { imagesLoading.incrementAndGet() }
+        override fun onSuccess(request: coil.request.ImageRequest, result: coil.request.SuccessResult) {
+            imagesLoading.decrementAndGet(); imagesDone.incrementAndGet()
+        }
+        override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) {
+            imagesLoading.decrementAndGet(); imagesFailed.incrementAndGet()
+        }
+        override fun onCancel(request: coil.request.ImageRequest) { imagesLoading.decrementAndGet() }
+    }
+
+    private fun imagesText() =
+        "Pictures: ${imagesLoading.get().coerceAtLeast(0)} loading, ${imagesDone.get()} shown and ${imagesFailed.get()} failed since the app started."
+
     // ---- Frame timings, from Android, for frames that took over a second ----
 
     @Volatile private var lastSlowFrame: String? = null
@@ -135,10 +155,17 @@ object CrashLog {
         val extra = buildString {
             appendLine("What the app was doing:")
             appendLine(trailText(now))
+            appendLine(imagesText())
             val slow = lastSlowFrame
             if (slow != null) appendLine("Last slow frame, ${"%.0f".format((now - lastSlowFrameAt) / 1000.0)} s before: $slow")
         }
+        // A second freeze soon after the first would hide the first one, so keep it underneath.
+        val earlier = runCatching {
+            val f = file(app)
+            if (f.exists() && System.currentTimeMillis() - f.lastModified() < 120_000) f.readText().take(4_000) else null
+        }.getOrNull()
         write(app, if (drawing) "Froze while drawing" else "Froze on the main thread", e, extra)
+        if (earlier != null) appendIfRecent(app, "\n---- An earlier freeze, shortly before this one ----\n$earlier")
     }
 
     /** Records a problem that was caught, so it still shows up. */
