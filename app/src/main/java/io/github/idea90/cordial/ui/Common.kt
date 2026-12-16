@@ -2,6 +2,7 @@ package io.github.idea90.cordial.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -103,16 +104,19 @@ fun AvatarWithStatus(user: User, status: String?, size: Dp = 40.dp, modifier: Mo
 @Composable
 fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
+    // At least a circle, so single digits don't look squeezed.
     Box(
         modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Dnd)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+            .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (count > 99) "99+" else count.toString(),
             color = androidx.compose.ui.graphics.Color.White,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
+            lineHeight = 14.sp,
             maxLines = 1,
         )
     }

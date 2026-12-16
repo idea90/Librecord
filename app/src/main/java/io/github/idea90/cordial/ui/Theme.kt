@@ -221,8 +221,10 @@ fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
     }
     val base = LocalDensity.current
     val scale = prefs?.textScale ?: 1f
+    // App size scales everything (spacing, icons and text) together; text size scales text on top.
+    val size = when (prefs?.uiSize) { "compact" -> 0.9f; "comfortable" -> 1.1f; else -> 1f }
     CompositionLocalProvider(
-        LocalDensity provides Density(base.density, base.fontScale * scale),
+        LocalDensity provides Density(base.density * size, base.fontScale * scale),
         LocalLook provides look,
     ) {
         MaterialTheme(

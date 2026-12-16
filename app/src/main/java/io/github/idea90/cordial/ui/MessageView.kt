@@ -383,7 +383,7 @@ private fun StickerView(st: StickerItem) {
 private fun BotBadge() {
     Text(
         "BOT",
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onPrimary,
         modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp))
@@ -676,7 +676,7 @@ c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) 
                 ) {
                     Text(
                         a.filename.substringAfterLast('.', "file").take(4).uppercase(),
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -1048,16 +1048,16 @@ private fun Reactions(reactions: List<Reaction>, onReact: (Reaction) -> Unit) {
         for (r in reactions) {
             Surface(
                 onClick = { onReact(r) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = if (r.me) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = if (r.me) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     val id = r.emojiId
                     if (id != null) {
-                        AsyncImage(model = Cdn.emoji(id, r.animated), contentDescription = r.name, modifier = Modifier.size(18.dp))
+                        AsyncImage(model = Cdn.emoji(id, r.animated), contentDescription = r.name, modifier = Modifier.size(20.dp))
                     } else {
-                        Text(r.name, fontSize = 15.sp)
+                        Text(r.name, fontSize = 16.sp)
                     }
                     Text(
                         r.count.toString(),

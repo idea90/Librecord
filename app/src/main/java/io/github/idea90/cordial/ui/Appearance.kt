@@ -124,6 +124,14 @@ fun AppearanceScreen(c: DiscordClient) {
             }
             if (dark) item { SwitchRow("AMOLED black", "Pure black backgrounds for OLED screens.", p.amoled) { p.setAmoled(it) } }
 
+            item { SectionLabel("Size") }
+            item {
+                Choice(
+                    "App size", p.uiSize,
+                    listOf("compact" to "Compact", "default" to "Default", "comfortable" to "Comfortable"),
+                ) { p.setUiSize(it) }
+            }
+
             item { SectionLabel("Text") }
             item {
                 Choice(

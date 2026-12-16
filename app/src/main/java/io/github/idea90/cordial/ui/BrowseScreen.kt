@@ -138,9 +138,9 @@ fun ConnectionBar(state: Gateway.State) {
 private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -> Unit, modifier: Modifier = Modifier) {
     val dmMentions = c.sortedDms().sumOf { c.mentions(it) }
     val serverMentions = c.guilds.sumOf { c.guildMentions(it) }
-    val pill = RoundedCornerShape(34.dp)
+    val pill = RoundedCornerShape(32.dp)
     FloatingSurface(
-        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().height(68.dp),
+        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().height(64.dp),
         shape = pill,
     ) {
         Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -381,14 +381,14 @@ internal fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongCli
     }.replace('\n', ' ')
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 20.dp, vertical = 9.dp)
             .alpha(if (muted) 0.55f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (ch.type == ChannelType.DM && single != null) {
-            AvatarWithStatus(single, c.presence[single.id]?.takeIf { it != "offline" }, 52.dp)
+            AvatarWithStatus(single, c.presence[single.id]?.takeIf { it != "offline" }, 48.dp)
         } else {
-            IconOrInitials(Cdn.groupIcon(ch), ch.title, 52.dp, LocalLook.current.avatarShape)
+            IconOrInitials(Cdn.groupIcon(ch), ch.title, 48.dp, LocalLook.current.avatarShape)
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -400,7 +400,7 @@ internal fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongCli
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f),
                 )
-                if (pinned) Icon(Icons2.Pin, contentDescription = "Pinned", modifier = Modifier.padding(start = 6.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (pinned) Icon(Icons2.Pin, contentDescription = "Pinned", modifier = Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (lastId != null) {
                     Text(
                         Format.idTime(lastId),
@@ -420,7 +420,7 @@ internal fun DmRow(c: DiscordClient, ch: Channel, onClick: () -> Unit, onLongCli
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                if (muted) Icon(Icons2.BellOff, contentDescription = "Muted", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (muted) Icon(Icons2.BellOff, contentDescription = "Muted", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     mentions > 0 -> UnreadPill(mentions.toString())
                     unread -> Dot(Modifier.padding(start = 8.dp), 10.dp)
@@ -800,9 +800,9 @@ private fun ChannelRow(c: DiscordClient, ch: Channel, selected: Boolean, onClick
             val n = c.voiceIn(ch.id).size
             if (n > 0) Text("$n in voice", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (muted) Icon(Icons2.BellOff, contentDescription = "Muted", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (muted) Icon(Icons2.BellOff, contentDescription = "Muted", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!canSend && !isVoiceLike(ch) && !ch.isForum) {
-            Icon(Icons.Filled.Lock, contentDescription = "Read only", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Filled.Lock, contentDescription = "Read only", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (mentions > 0) UnreadPill(if (mentions > 99) "99+" else mentions.toString()) else if (unread) Dot(Modifier.padding(start = 8.dp))
     }
@@ -817,7 +817,7 @@ private fun ThreadRow(c: DiscordClient, t: Channel, onClick: () -> Unit, onLongC
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             t.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,

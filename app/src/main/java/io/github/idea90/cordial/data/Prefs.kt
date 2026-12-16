@@ -36,6 +36,9 @@ class Prefs(context: Context) {
     var amoled by mutableStateOf(sp.getBoolean("amoled", false))
         private set
     var textScale by mutableFloatStateOf(sp.getFloat("text_scale", 1f))
+    /** How big the whole app is drawn: "compact", "default" or "comfortable". */
+    var uiSize by mutableStateOf(sp.getString("ui_size", "default") ?: "default")
+    @JvmName("changeUiSize") fun setUiSize(v: String) { uiSize = v; sp.edit().putString("ui_size", v).apply() }
         private set
     /** cozy, compact or bubbles. */
     var messageStyle by mutableStateOf(sp.getString("message_style", null) ?: if (sp.getBoolean("compact", false)) "compact" else "cozy")
@@ -277,12 +280,12 @@ class Prefs(context: Context) {
         sp.edit().apply {
             for (k in listOf(
                 "theme", "theme_mode", "accent", "tint", "roundness", "font", "avatar_shape", "avatar_size",
-                "server_shape", "spacing", "role_colors", "clock", "message_style", "compact", "amoled", "text_scale",
+                "server_shape", "spacing", "role_colors", "clock", "message_style", "compact", "amoled", "text_scale", "ui_size",
             )) remove(k)
         }.apply()
         theme = "blue"; themeMode = "dark"; accent = 0x3B82F6; tint = 0.35f; roundness = 1f; font = "default"
         avatarShape = "circle"; avatarSize = 40; serverShape = "morph"; spacing = 1f; roleColors = true
-        clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f
+        clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f; uiSize = "default"
     }
     @JvmName("changeSendTyping") fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
     @JvmName("changeShowEmbeds") fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }
