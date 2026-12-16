@@ -603,6 +603,22 @@ class DiscordClient(context: Context, val userAgent: String) {
         return t
     }
 
+    /** Forwards [message] to [targetId], then sends [comment] after it when there is one. */
+    fun forward(message: Message, targetId: String, comment: String, onResult: (Boolean) -> Unit) {
+        val r = rest ?: return onResult(false)
+        val from = channel(message.channelId)
+        scope.launch {
+            try {
+                r.forward(targetId, newNonce(), message.channelId, message.id, from?.guildId)
+                if (comment.isNotBlank()) r.send(targetId, comment.trim(), (newNonce().toLong() + 1).toString(), null, emptyList())
+                onResult(true)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't forward that")
+                onResult(false)
+            }
+        }
+    }
+
     /** Sends a message. [onResult] hears whether Discord took it, on every path. */
     fun send(
         channelId: String,
@@ -729,6 +745,34 @@ class DiscordClient(context: Context, val userAgent: String) {
                 else r.addReaction(message.channelId, message.id, emojiKey)
             } catch (e: Exception) {
                 notice = errorText(e, "Couldn't change the reaction")
+            }
+        }
+    }
+
+    private fun updatePoll(channelId: String, messageId: String, change: (Poll) -> Poll) {
+        val list = messageLists[channelId] ?: return
+        val i = list.indexOfFirst { it.id == messageId }
+        if (i < 0) return
+        val p = list[i].poll ?: return
+        list[i] = list[i].copy(poll = change(p))
+    }
+
+    /** Votes in a poll; an empty [answerIds] takes your vote back. */
+    fun votePoll(message: Message, answerIds: List<Int>, onDone: (Boolean) -> Unit = {}) {
+        val r = rest ?: return onDone(false)
+        scope.launch {
+            try {
+                r.votePoll(message.channelId, message.id, answerIds)
+                updatePoll(message.channelId, message.id) { p ->
+                    p.copy(answers = p.answers.map { a ->
+                        val now = a.id in answerIds
+                        if (now == a.meVoted) a else a.copy(meVoted = now, count = (a.count + if (now) 1 else -1).coerceAtLeast(0))
+                    })
+                }
+                onDone(true)
+            } catch (e: Exception) {
+                notice = errorText(e, "Couldn't send your vote")
+                onDone(false)
             }
         }
     }
@@ -1150,6 +1194,25 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val animated = e.optBoolean("animated")
                 val add = type == "MESSAGE_REACTION_ADD"
                 scope.launch { changeReaction(cid, mid, uid, name, eid, animated, add) }
+            }
+            "MESSAGE_POLL_VOTE_ADD", "MESSAGE_POLL_VOTE_REMOVE" -> {
+                val cid = d.optString("channel_id")
+                val mid = d.optString("message_id")
+                val uid = d.optString("user_id")
+                val answer = d.optInt("answer_id", -1)
+                val add = type == "MESSAGE_POLL_VOTE_ADD"
+                scope.launch {
+                    updatePoll(cid, mid) { p ->
+                        p.copy(answers = p.answers.map { a ->
+                            when {
+                                a.id != answer -> a
+                                // Your own votes are set when Discord answers, so a late echo is a no-op.
+                                uid == me?.id -> if (a.meVoted == add) a else a.copy(meVoted = add, count = (a.count + if (add) 1 else -1).coerceAtLeast(0))
+                                else -> a.copy(count = (a.count + if (add) 1 else -1).coerceAtLeast(0))
+                            }
+                        })
+                    }
+                }
             }
             "MESSAGE_REACTION_REMOVE_ALL" -> {
                 val cid = d.optString("channel_id")

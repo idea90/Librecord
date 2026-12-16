@@ -110,6 +110,14 @@ class Rest(private val token: String, private val userAgent: String) {
         return Parse.message(JSONObject(res))
     }
 
+    /** Forwards a message (with its files and embeds) into another chat. */
+    suspend fun forward(targetId: String, nonce: String, channelId: String, messageId: String, guildId: String?): Message {
+        val ref = JSONObject().put("type", 1).put("message_id", messageId).put("channel_id", channelId)
+        guildId?.let { ref.put("guild_id", it) }
+        val payload = JSONObject().put("nonce", nonce).put("tts", false).put("message_reference", ref)
+        return Parse.message(JSONObject(call { request("/channels/$targetId/messages").post(jsonBody(payload)).build() }))
+    }
+
     suspend fun edit(channelId: String, messageId: String, content: String): Message {
         val res = call {
             request("/channels/$channelId/messages/$messageId")
@@ -313,6 +321,12 @@ class Rest(private val token: String, private val userAgent: String) {
             "/channels/$channelId/threads"
         }
         return JSONObject(call { request(path).post(jsonBody(body)).build() })
+    }
+
+    /** Sets your vote in a poll to exactly [answerIds]; none takes it back. */
+    suspend fun votePoll(channelId: String, messageId: String, answerIds: List<Int>) {
+        val body = JSONObject().put("answer_ids", JSONArray(answerIds.map { it.toString() }))
+        call { request("/channels/$channelId/polls/$messageId/answers/@me").put(jsonBody(body)).build() }
     }
 
     suspend fun leaveGuild(guildId: String) {

@@ -39,6 +39,7 @@ object Icons2 {
     val Hash by lazy { icon("Hash", "M20 10V8h-4V4h-2v4h-4V4H8v4H4v2h4v4H4v2h4v4h2v-4h4v4h2v-4h4v-2h-4v-4h4zm-6 4h-4v-4h4v4z") }
     val Drag by lazy { icon("Drag", "M20 9H4v2h16V9zM4 15h16v-2H4v2z") }
     val Reply by lazy { icon("Reply", "M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z") }
+    val Forward by lazy { icon("Forward", "M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z") }
     val Gif by lazy { icon("Gif", "M11.5 9H13v6h-1.5zM9 9H6c-.6 0-1 .5-1 1v4c0 .5.4 1 1 1h3c.6 0 1-.5 1-1v-2H8.5v1.5h-2v-3H10V10c0-.5-.4-1-1-1zm10 1.5V9h-4.5v6H16v-2h2v-1.5h-2v-1z") }
     val Sticker by lazy { icon("Sticker", "M18 2H6c-2.2 0-4 1.8-4 4v12c0 2.2 1.8 4 4 4h9l7-7V6c0-2.2-1.8-4-4-4zM6 20c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2h12c1.1 0 2 .9 2 2v8h-3c-1.7 0-3 1.3-3 3v3H6z") }
     val Copy by lazy { icon("Copy", "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z") }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -82,12 +83,7 @@ object ShareInbox {
 fun SharePicker(c: DiscordClient, onPick: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
-    val dms = c.sortedDms().filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }.take(if (q.isEmpty()) 40 else 60)
-    val channels: List<Pair<Guild, Channel>> = if (q.isEmpty()) emptyList() else c.guilds.flatMap { g ->
-        c.visibleChannels(g)
-            .filter { (it.type == ChannelType.TEXT || it.type == ChannelType.ANNOUNCEMENT) && it.name.contains(q, ignoreCase = true) && c.canSend(it) }
-            .map { g to it }
-    }.sortedBy { (_, ch) -> if (ch.name.startsWith(q, ignoreCase = true)) 0 else 1 }.take(40)
+    val (dms, channels) = chatTargets(c, q)
     val files = ShareInbox.uris.size
     val what = buildString {
         if (files > 0) append(if (files == 1) "1 file" else "$files files")
@@ -147,8 +143,19 @@ fun SharePicker(c: DiscordClient, onPick: (String) -> Unit) {
     }
 }
 
+/** Chats and (when searching) server channels you can send to, for picking where something goes. */
+internal fun chatTargets(c: DiscordClient, q: String): Pair<List<Channel>, List<Pair<Guild, Channel>>> {
+    val dms = c.sortedDms().filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }.take(if (q.isEmpty()) 40 else 60)
+    val channels: List<Pair<Guild, Channel>> = if (q.isEmpty()) emptyList() else c.guilds.flatMap { g ->
+        c.visibleChannels(g)
+            .filter { (it.type == ChannelType.TEXT || it.type == ChannelType.ANNOUNCEMENT) && it.name.contains(q, ignoreCase = true) && c.canSend(it) }
+            .map { g to it }
+    }.sortedBy { (_, ch) -> if (ch.name.startsWith(q, ignoreCase = true)) 0 else 1 }.take(40)
+    return dms to channels
+}
+
 @Composable
-private fun PickLabel(text: String) {
+internal fun PickLabel(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
@@ -159,7 +166,7 @@ private fun PickLabel(text: String) {
 }
 
 @Composable
-private fun PickRow(onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun PickRow(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -197,6 +197,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
     var remindFor by remember { mutableStateOf<Message?>(null) }
     var threadFrom by remember { mutableStateOf<Message?>(null) }
+    var forwardFor by remember { mutableStateOf<Message?>(null) }
     var viewImage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(viewImage != null) {
         if (viewImage != null) io.github.idea90.cordial.CrashLog.mark("image viewer opened")
@@ -694,6 +695,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             } else if (!m.pending) {
                 if (channel == null || c.canSend(channel)) item("Reply", Icons2.Reply) { editing = null; replyTo = m }
                 if (mine && m.isNormal()) item("Edit", Icons2.Edit) { replyTo = null; editing = m; text = m.content }
+                if (canForward(m)) item("Forward", Icons2.Forward) { forwardFor = m }
                 m.thread?.let { t -> item("Open thread", Icons2.Thread) { nav.openChannel(t.id) } }
                 if (m.thread == null && m.isNormal() && canThreadFrom(c, channel)) item("Create thread", Icons2.Thread) { threadFrom = m }
                 if (canManage && m.isNormal()) item(if (m.pinned) "Unpin" else "Pin", Icons2.Pin) { c.pin(m, !m.pinned) }
@@ -739,6 +741,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             Box(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }
     }
+
+    forwardFor?.let { m -> ForwardSheet(c, m) { forwardFor = null } }
 
     threadFrom?.let { m ->
         if (channel != null) CreateThreadDialog(c, channel, m) { threadFrom = null }

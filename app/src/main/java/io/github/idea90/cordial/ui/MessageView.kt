@@ -9,6 +9,10 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.rememberCoroutineScope
@@ -283,7 +287,7 @@ fun MessageItem(
                     for (code in remember(m.content) { inviteCodes(m.content) }) InviteCard(c, code)
                     if (m.components.isNotEmpty()) ComponentsView(c, m, m.components, onOpenImage)
                     m.forward?.let { f -> ForwardView(c, m, f, onOpenImage) }
-                    m.poll?.let { PollView(c, it) }
+                    m.poll?.let { PollView(c, m, it) }
                     if (m.content.all { it.isWhitespace() || Character.getType(it) == Character.FORMAT.toInt() } && m.attachments.isEmpty()
  && m.stickers.isEmpty() && m.embeds.isEmpty() &&
                         m.components.isEmpty() && m.forward == null && m.poll == null
@@ -818,9 +822,18 @@ private fun ForwardView(c: DiscordClient, m: Message, f: Message, onOpenImage: (
 }
 
 @Composable
-private fun PollView(c: DiscordClient, p: Poll) {
+private fun PollView(c: DiscordClient, m: Message, p: Poll) {
     val total = p.answers.sumOf { it.count }
     val ended = p.finalized || p.expiry?.let { Format.parse(it)?.toInstant()?.isBefore(java.time.Instant.now()) } == true
+    val voted = p.answers.any { it.meVoted }
+    // Like Discord: until you vote you pick; afterwards you see the results and can take it back.
+    val picking = !ended && !voted && !m.pending
+    var chosen by remember(m.id) { mutableStateOf(setOf<Int>()) }
+    var sending by remember(m.id) { mutableStateOf(false) }
+    fun vote(ids: List<Int>) {
+        sending = true
+        c.votePoll(m, ids) { sending = false; chosen = emptySet() }
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(12.dp),
@@ -836,12 +849,19 @@ private fun PollView(c: DiscordClient, p: Poll) {
             for (a in p.answers) {
                 val share = if (total > 0) a.count.toFloat() / total else 0f
                 val win = ended && a.count == top && top > 0
+                val marked = a.meVoted || a.id in chosen
                 Box(
                     Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .then(if (a.meVoted) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+                        .then(if (marked) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
+                        .then(
+                            if (picking && !sending) Modifier.clickable {
+                                if (p.multiselect) chosen = if (a.id in chosen) chosen - a.id else chosen + a.id
+                                else vote(listOf(a.id))
+                            } else Modifier
+                        )
                 ) {
-                    Box(Modifier.matchParentSize()) {
+                    if (!picking) Box(Modifier.matchParentSize()) {
                         Box(
                             Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0f, 1f))
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = if (win) 0.35f else 0.18f))
@@ -855,7 +875,10 @@ private fun PollView(c: DiscordClient, p: Poll) {
                             a.text, modifier = Modifier.weight(1f).padding(start = if (eid != null || !a.emoji.isNullOrEmpty()) 6.dp else 0.dp),
                             fontWeight = if (win) FontWeight.SemiBold else FontWeight.Normal,
                         )
-                        Text(
+                        if (picking) {
+                            if (p.multiselect) Checkbox(checked = a.id in chosen, onCheckedChange = null, modifier = Modifier.size(20.dp))
+                            else RadioButton(selected = false, onClick = null, modifier = Modifier.size(20.dp))
+                        } else Text(
                             if (total > 0) "${(share * 100).toInt()}%" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -872,12 +895,19 @@ private fun PollView(c: DiscordClient, p: Poll) {
                     else -> null
                 }
             }
-            Text(
-                listOfNotNull("$total vote" + if (total == 1) "" else "s", if (ended) "Poll closed" else left).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            Row(Modifier.padding(top = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull("$total vote" + if (total == 1) "" else "s", if (ended) "Poll closed" else left).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                when {
+                    sending -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    picking && p.multiselect -> TextButton(onClick = { vote(chosen.toList()) }, enabled = chosen.isNotEmpty()) { Text("Vote") }
+                    !ended && voted -> TextButton(onClick = { vote(emptyList()) }) { Text("Remove vote") }
+                }
+            }
         }
     }
 }
