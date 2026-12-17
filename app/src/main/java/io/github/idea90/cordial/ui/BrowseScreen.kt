@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -91,8 +92,8 @@ import io.github.idea90.cordial.net.Gateway
 import kotlin.math.abs
 
 /**
- * The home screen: a search bar on top, chats or servers in the middle and tabs at the bottom.
- * Chats shows direct messages; Servers shows a row of servers over the open server's channels.
+ * The home screen, laid out like Discord's own app: servers down the left, the open server's
+ * channels (or your direct messages) in a panel on the right, and your profile along the bottom.
  */
 @Composable
 fun BrowseScreen(c: DiscordClient) {
@@ -100,25 +101,37 @@ fun BrowseScreen(c: DiscordClient) {
     var guildMenu by remember { mutableStateOf<String?>(null) }
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
     var accountSheet by remember { mutableStateOf(false) }
+    var joinDialog by remember { mutableStateOf(false) }
     val onChats = nav.place == "@me"
     LaunchedEffect(nav.place) { if (nav.place != "@me") nav.lastGuild = nav.place }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !c.ready -> CenterNote("Loading your servers…", loading = true)
-                    onChats -> ChatsPane(c, nav, onAccount = { accountSheet = true }, onMenu = { channelMenu = it })
-                    else -> ServersPane(c, nav, onAccount = { accountSheet = true }, onGuildMenu = { guildMenu = it }, onMenu = { channelMenu = it })
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (c.ready) ServerRail(c, nav, onGuildMenu = { guildMenu = it }, onJoin = { joinDialog = true })
+                else Spacer(Modifier.width(72.dp))
+                Surface(
+                    Modifier.weight(1f).fillMaxHeight().padding(top = 6.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(topStart = 24.dp),
+                ) {
+                    val g = c.guild(nav.place)
+                    when {
+                        !c.ready -> CenterNote("Loading your servers…", loading = true)
+                        onChats -> ChatsPane(c, nav, onMenu = { channelMenu = it })
+                        g == null -> CenterNote("Pick a server on the left.")
+                        else -> ChannelList(c, g, nav, top = 0.dp, bottom = 16.dp, onGuildMenu = { guildMenu = g.id }, onMenu = { channelMenu = it })
+                    }
                 }
-                BottomTabs(c, nav, onChats, onYou = { accountSheet = true }, modifier = Modifier.align(Alignment.BottomCenter))
             }
+            ProfileBar(c, nav, onAccount = { accountSheet = true })
         }
     }
     guildMenu?.let { id -> GuildMenuSheet(c, id) { guildMenu = null } }
     channelMenu?.let { ch -> ChannelMenuSheet(c, ch) { channelMenu = null } }
     if (accountSheet) AccountSheet(c) { accountSheet = false }
+    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }) { code -> joinDialog = false; nav.invite = code }
 }
 
 @Composable
@@ -134,131 +147,97 @@ fun ConnectionBar(state: Gateway.State) {
     }
 }
 
+/** You along the bottom: avatar, name and status (tap for your account), and the notifications bell. */
 @Composable
-private fun BottomTabs(c: DiscordClient, nav: Nav, onChats: Boolean, onYou: () -> Unit, modifier: Modifier = Modifier) {
-    val dmMentions = c.sortedDms().sumOf { c.mentions(it) }
-    val serverMentions = c.guilds.sumOf { c.guildMentions(it) }
-    val pill = RoundedCornerShape(32.dp)
-    FloatingSurface(
-        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth().height(64.dp),
-        shape = pill,
-    ) {
-        Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TabItem("Chats", onChats, Modifier.weight(1f), onClick = { nav.place = "@me" }) {
-                TabBadge(dmMentions, !onChats && c.dmsUnread()) { Icon(Icons2.Chat, contentDescription = null) }
-            }
-            TabItem("Servers", !onChats, Modifier.weight(1f), onClick = {
-                if (onChats) {
-                    nav.place = nav.lastGuild?.takeIf { c.guild(it) != null }
-                        ?: c.railEntries().firstOrNull()?.let { e ->
-                            when (e) {
-                                is RailEntry.Single -> e.guild.id
-                                is RailEntry.Group -> e.guilds.firstOrNull()?.id
-                            }
-                        } ?: "@me"
-                    if (nav.place == "@me") c.notice = "You're not in any servers yet."
+private fun ProfileBar(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
+    val me = c.me
+    val mentions = c.sortedDms().sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) }
+    val status = c.prefs.status
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.navigationBarsPadding().fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Your account", onClick = onAccount)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (me != null) AvatarWithStatus(me, status, 40.dp)
+                else Icon(Icons2.Person, contentDescription = null, modifier = Modifier.size(40.dp))
+                Column(Modifier.weight(1f, fill = false).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            me?.displayName ?: "You",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                            modifier = Modifier.padding(start = 2.dp).size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        c.prefs.customStatus.takeIf { it.isNotBlank() } ?: statusLabel(status),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            }) {
-                TabBadge(serverMentions, false) { Icon(Icons2.Grid, contentDescription = null) }
             }
-            TabItem("Notifications", false, Modifier.weight(1f), onClick = { nav.push("mentions") }) {
-                Icon(Icons2.Bell, contentDescription = null)
-            }
-            TabItem("You", false, Modifier.weight(1f), onClick = onYou) {
-                val me = c.me
-                if (me != null) Box(Modifier.size(26.dp).clip(CircleShape)) { Avatar(me, 26.dp) }
-                else Icon(Icons2.Person, contentDescription = null)
+            IconButton(onClick = { nav.push("mentions") }) {
+                BadgedBox(badge = { if (mentions > 0) Badge { Text(if (mentions > 99) "99+" else mentions.toString()) } }) {
+                    Icon(Icons2.Bell, contentDescription = "Notifications")
+                }
             }
         }
     }
 }
 
-/** One tab in the floating bar. The open tab sits on a lighter lens. */
+/** A rounded search field. With [onQuery] null it is a button that opens [onClick]. */
 @Composable
-private fun TabItem(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val lens = RoundedCornerShape(28.dp)
-    Column(
-        modifier.fillMaxHeight().clip(lens)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f) else Color.Transparent)
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        val tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tint) { icon() }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun TabBadge(count: Int, dot: Boolean, icon: @Composable () -> Unit) {
-    BadgedBox(badge = {
-        when {
-            count > 0 -> Badge { Text(if (count > 99) "99+" else count.toString()) }
-            dot -> Badge()
-        }
-    }) { icon() }
-}
-
-/** The pill-shaped bar on top: a search field with your avatar at the end. */
-@Composable
-private fun SearchPill(
+private fun PanelSearch(
     modifier: Modifier,
     placeholder: String,
-    query: String?,
-    onQuery: ((String) -> Unit)?,
-    onClick: (() -> Unit)?,
-    onAccount: () -> Unit,
-    me: io.github.idea90.cordial.data.User?,
+    query: String = "",
+    onQuery: ((String) -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
-    FloatingSurface(
-        modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp).fillMaxWidth().height(56.dp),
-        shape = RoundedCornerShape(28.dp),
-        onClick = onClick,
-    ) {
     Row(
-        Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
+        modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-            if (query != null && onQuery != null) {
-                if (query.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            if (onQuery != null) BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty() && onQuery != null) {
+            IconButton(onClick = { onQuery("") }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
             }
         }
-        if (!query.isNullOrEmpty() && onQuery != null) {
-            IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
-        } else if (me != null) {
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onAccount), contentAlignment = Alignment.Center) {
-                Avatar(me, 36.dp)
-            }
-        }
-    }
     }
 }
 
 // ---------- Chats ----------
 
 @Composable
-private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu: (Channel) -> Unit) {
+private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var newChat by remember { mutableStateOf(false) }
     if (newChat) PickFriendsSheet(c) { newChat = false }
@@ -276,12 +255,24 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
         .filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         .filter { !unreadOnly || (c.isUnread(it) && !c.isChannelMuted(it)) || c.mentions(it) > 0 }
     val incoming = c.relationships.count { it.type == 3 }
-    val bottom = floatTabSpace()
     Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = FloatTopSpace, bottom = bottom + 72.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+            item(key = "head") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { nav.push("friends") }) {
+                        BadgedBox(badge = { if (incoming > 0) Badge { Text(incoming.toString()) } }) {
+                            Icon(Icons2.People, contentDescription = "Friends")
+                        }
+                    }
+                }
+            }
+            item(key = "search") {
+                PanelSearch(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(), "Search", query, { query = it })
+            }
             item(key = "chips") {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val chipColors = FilterChipDefaults.filterChipColors(
@@ -347,9 +338,8 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onMenu:
                     }
                 }
             }
-        SearchPill(Modifier.align(Alignment.TopCenter), "Search chats and channels", query, { query = it }, null, onAccount, c.me)
         FloatingSurface(
-            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 4.dp).height(56.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp).height(56.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -447,36 +437,9 @@ internal fun UnreadPill(text: String) {
 
 private fun railKey(e: RailEntry) = "e:" + e.key
 
-@Composable
-private fun ServersPane(c: DiscordClient, nav: Nav, onAccount: () -> Unit, onGuildMenu: (String) -> Unit, onMenu: (Channel) -> Unit) {
-    val g = c.guild(nav.place)
-    val bottom = floatTabSpace()
-    Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize()) {
-            ServerRail(c, nav, onGuildMenu, top = FloatTopSpace, bottom = bottom)
-            Surface(
-                Modifier.weight(1f).fillMaxHeight().padding(end = 8.dp, top = 8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            ) {
-                if (g == null) CenterNote("Pick a server on the left.")
-                else ChannelList(c, g, nav, top = FloatTopSpace - 8.dp, bottom = bottom, onGuildMenu = { onGuildMenu(g.id) }, onMenu = onMenu)
-            }
-        }
-        SearchPill(
-            Modifier.align(Alignment.TopCenter),
-            if (g != null) "Search ${g.name}" else "Search Librecord",
-            null, null,
-            onClick = { nav.push("search/" + (g?.id ?: "@me")) },
-            onAccount = onAccount,
-            me = c.me,
-        )
-    }
-}
-
 /** Servers in a column down the left side. Long-press and drag to reorder; long-press alone for options. */
 @Composable
-private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp) {
+private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit, onJoin: () -> Unit) {
     val listState = rememberLazyListState()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val dragList = remember { mutableStateListOf<RailEntry>() }
@@ -489,10 +452,44 @@ private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit
     androidx.compose.foundation.lazy.LazyColumn(
         Modifier.width(72.dp).fillMaxHeight(),
         state = listState,
-        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = top + 2.dp, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        item(key = "dms") {
+            val selected = nav.place == "@me"
+            ServerTile(
+                name = "Direct messages",
+                selected = selected,
+                unread = c.dmsUnread(),
+                mentions = 0,
+                muted = false,
+                onClick = { nav.place = "@me" },
+            ) { shape ->
+                Box(
+                    Modifier.size(48.dp).clip(shape)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons2.Chat, contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        // Chats that mention you sit under the messages button, like Discord.
+        val pinging = c.sortedDms().filter { c.mentions(it) > 0 && !c.isChannelMuted(it) }.take(5)
+        items(pinging, key = { "dm:" + it.id }) { ch ->
+            ServerTile(ch.title, selected = false, unread = false, mentions = c.mentions(ch), muted = false, onClick = { nav.openChannel(ch.id) }) { shape ->
+                val single = ch.recipients.singleOrNull()
+                if (ch.type == ChannelType.DM && single != null) Box(Modifier.size(48.dp).clip(CircleShape)) { Avatar(single, 48.dp) }
+                else IconOrInitials(Cdn.groupIcon(ch), ch.title, 48.dp, shape)
+            }
+        }
+        item(key = "divider") {
+            Box(Modifier.padding(vertical = 2.dp).width(32.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.outlineVariant))
+        }
         items(entries, key = { railKey(it) }) { e ->
             val dragging = dragKey == e.key
             val dragMod = Modifier
@@ -548,6 +545,13 @@ private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit
                 }
             }
         }
+        item(key = "add") {
+            ServerTile("Add a server", selected = false, unread = false, mentions = 0, muted = false, onClick = onJoin) { shape ->
+                Box(Modifier.size(48.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     }
 }
 
@@ -559,30 +563,41 @@ private fun ServerTile(
     mentions: Int,
     muted: Boolean,
     onClick: () -> Unit,
+    voice: Boolean = false,
     icon: @Composable (androidx.compose.ui.graphics.Shape) -> Unit,
 ) {
     val corners = LocalLook.current.serverCorners
     val corner by animateDpAsState(if (selected) corners.second else corners.first, label = "corner")
     val shape = RoundedCornerShape(corner)
-    Box(
-        Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = name, onClick = onClick).padding(vertical = 4.dp)
-            .alpha(if (muted && !selected) 0.5f else 1f),
-        contentAlignment = Alignment.Center,
-    ) {
-        // A short bar on the left edge marks the open server.
-        if (selected) Box(
-            Modifier.align(Alignment.CenterStart).width(4.dp).height(28.dp)
-                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(MaterialTheme.colorScheme.primary)
+    // The pill on the left edge: tall for the open server, a stub for unread ones.
+    val pill by animateDpAsState(
+        when {
+            selected -> 36.dp
+            unread && !muted -> 8.dp
+            else -> 0.dp
+        },
+        label = "pill",
+    )
+    Box(Modifier.width(72.dp), contentAlignment = Alignment.Center) {
+        if (pill > 0.dp) Box(
+            Modifier.align(Alignment.CenterStart).width(4.dp).height(pill)
+                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(MaterialTheme.colorScheme.onSurface)
         )
-        Box {
+        Box(
+            Modifier.clip(shape).clickable(onClickLabel = name, onClick = onClick)
+                .alpha(if (muted && !selected) 0.5f else 1f),
+        ) { Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { icon(shape) } }
+        val ring = MaterialTheme.colorScheme.surface
+        if (mentions > 0) {
             Box(
-                Modifier.size(52.dp)
-                    .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(corner + 2.dp)) else Modifier)
-                    .padding(2.dp),
+                Modifier.align(Alignment.BottomEnd).offset(x = (-4).dp, y = 4.dp).clip(RoundedCornerShape(50)).background(ring).padding(3.dp)
+            ) { CountBadge(mentions) }
+        } else if (voice) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(x = (-6).dp, y = 4.dp).size(22.dp).clip(CircleShape).background(ring).padding(3.dp)
+                    .clip(CircleShape).background(Online),
                 contentAlignment = Alignment.Center,
-            ) { icon(shape) }
-            if (mentions > 0) CountBadge(mentions, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp))
-            else if (unread && !muted) Dot(Modifier.align(Alignment.TopEnd).offset(x = 2.dp), 10.dp)
+            ) { Icon(Icons2.Volume, contentDescription = "Voice chat going on", modifier = Modifier.size(11.dp), tint = Color.White) }
         }
     }
 }
@@ -596,6 +611,7 @@ private fun ServerChip(c: DiscordClient, g: Guild, selected: Boolean, onPlace: (
         mentions = c.guildMentions(g),
         muted = c.isGuildMuted(g.id),
         onClick = { onPlace(g.id) },
+        voice = c.voiceStates.keys.any { it.startsWith(g.id + ":") },
     ) { shape -> IconOrInitials(Cdn.guildIcon(g), g.name, 48.dp, shape) }
 }
 
@@ -649,33 +665,41 @@ private fun FolderChip(
     }
 }
 
-/** The open server's banner, or a tinted block when it has none. */
+/** The open server's name, counts, a search field and an invite button, under its banner if it has one. */
 @Composable
 private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit) {
     val banner = Cdn.guildBanner(g)
     val online = c.onlineCount(g.id)
     val sub = listOfNotNull(
-        g.memberCount.takeIf { it > 0 }?.let { "%,d members".format(it) },
-        online?.takeIf { it > 0 }?.let { "%,d online".format(it) },
-    ).joinToString(" · ")
-    Box(
-        Modifier.fillMaxWidth().height((if (banner != null) 132.dp else 104.dp) + top)
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable { nav.serverInfo = g.id },
-    ) {
+        g.memberCount.takeIf { it > 0 }?.let { "%,d Members".format(it) },
+        online?.takeIf { it > 0 }?.let { "%,d Online".format(it) },
+        g.boosts.takeIf { it > 0 }?.let { if (it == 1) "1 Boost" else "$it Boosts" },
+    ).joinToString(" • ")
+    Column(Modifier.fillMaxWidth()) {
         if (banner != null) {
-            AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+            AsyncImage(
+                model = banner, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(96.dp + top).clickable { nav.serverInfo = g.id },
+            )
+        } else if (top > 0.dp) Spacer(Modifier.height(top))
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Server options", onClick = onGuildMenu)
+                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                g.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val fg = if (banner != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 104.dp, bottom = 14.dp)) {
-            Text(g.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f), maxLines = 1)
-        }
-        Row(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val btn = IconButtonDefaults.iconButtonColors(containerColor = fg.copy(alpha = 0.14f), contentColor = fg)
-            IconButton(onClick = { nav.push("search/${g.id}") }, colors = btn) { Icon(Icons.Filled.Search, contentDescription = "Search this server") }
-            IconButton(onClick = onGuildMenu, colors = btn) { Icon(Icons.Filled.MoreVert, contentDescription = "Server options") }
+        if (sub.isNotEmpty()) Text(
+            sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PanelSearch(Modifier.weight(1f), "Search", onClick = { nav.push("search/${g.id}") })
+            IconButton(onClick = { nav.serverInfo = g.id }) { Icon(Icons2.PersonAdd, contentDescription = "Invite people") }
         }
     }
 }
@@ -718,7 +742,7 @@ internal fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
                     val closed = collapsed[cat.id] == true
                     Row(
                         Modifier.fillMaxWidth().clickable { collapsed[cat.id] = !closed }
-                            .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -729,7 +753,7 @@ internal fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Icon(
                             if (closed) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
@@ -775,9 +799,9 @@ private fun ChannelRow(c: DiscordClient, ch: Channel, selected: Boolean, onClick
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).height(44.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).height(40.dp).clip(RoundedCornerShape(10.dp))
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 14.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 10.dp)
             .alpha(if (muted) 0.5f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {

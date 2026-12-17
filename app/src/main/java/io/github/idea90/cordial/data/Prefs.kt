@@ -41,6 +41,10 @@ class Prefs(context: Context) {
     var uiSize by mutableStateOf(sp.getString("ui_size", "default") ?: "default")
         private set
     @JvmName("changeUiSize") fun setUiSize(v: String) { uiSize = v; sp.edit().putString("ui_size", v).apply() }
+    /** The home screen: "discord" (server rail and channels, with Chats and Servers tabs) or "hub". */
+    var homeLayout by mutableStateOf(sp.getString("home_layout", "discord") ?: "discord")
+        private set
+    @JvmName("changeHomeLayout") fun setHomeLayout(v: String) { homeLayout = v; sp.edit().putString("home_layout", v).apply() }
     /** cozy, compact or bubbles. */
     var messageStyle by mutableStateOf(sp.getString("message_style", null) ?: if (sp.getBoolean("compact", false)) "compact" else "cozy")
         private set
