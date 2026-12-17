@@ -156,6 +156,9 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
             SheetItem("Change nickname", Icons2.Edit) { nickDialog = true }
         }
         SheetItem("Search messages", Icons.Filled.Search) { nav.place = guildId; nav.push("search/$guildId"); onClose() }
+        SheetItem("Browse channels", Icons2.Hash, sub = if (settings?.optInOnly == true) "Showing the channels you picked" else null) {
+            nav.push("browse/$guildId"); onClose()
+        }
         val firstText = c.visibleChannels(g).filter { it.type == ChannelType.TEXT }.minByOrNull { it.position }
         if (firstText != null) SheetItem("Members", Icons2.People) { nav.push("members/${firstText.id}"); onClose() }
         val muted = settings?.mutedNow == true
@@ -231,6 +234,7 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
         1 -> { GroupMembersSheet(c, ch, onClose); return }
         2 -> { PickFriendsSheet(c, ch, onClose); return }
         3 -> { TextFieldDialog("Rename group", "Group name", ch.name, note = "Leave it empty to show everyone's names.", onClose = onClose) { c.renameGroup(ch, it) }; return }
+        5 -> { GroupIconPicker(c, ch, onClose); return }
         4 -> {
             AlertDialog(
                 onDismissRequest = onClose,
@@ -255,6 +259,17 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (!voice) SheetItem("Mark as read") { c.markAllRead(listOf(ch) + if (ch.isDm) emptyList() else c.threadsOf(ch)); onClose() }
+        if (ch.messageRequest || ch.spam) {
+            SheetItem("Accept message request", Icons2.Mail) { c.acceptRequest(ch); onClose() }
+            SheetItem("Ignore message request", color = MaterialTheme.colorScheme.error) { c.rejectRequest(ch); onClose() }
+        }
+        if (ch.isThread) {
+            val joined = c.joinedThreads[ch.id] == true
+            SheetItem(
+                if (joined) "Leave thread" else "Join thread", Icons2.Thread,
+                sub = if (joined) "It stops showing in the channel list." else "Follow it and see it in the channel list.",
+            ) { c.joinThread(ch, !joined); onClose() }
+        }
         if (ch.isDm) {
             val pins = c.prefs.pinnedChats
             val pinned = ch.id in pins
@@ -267,6 +282,8 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             SheetItem("Members", Icons2.People) { groupTool = 1 }
             SheetItem("Add people", Icons2.Person) { groupTool = 2 }
             SheetItem("Rename group", Icons2.Edit) { groupTool = 3 }
+            SheetItem(if (ch.icon == null) "Add a group picture" else "Change group picture", Icons2.Camera) { groupTool = 5 }
+            if (ch.icon != null) SheetItem("Remove group picture") { c.setGroupIcon(ch, ""); onClose() }
             SheetItem("Leave group", color = MaterialTheme.colorScheme.error) { groupTool = 4 }
         }
         val own = c.settingsFor(ch.guildId)?.channels?.get(ch.id)
@@ -503,6 +520,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                     }
                 }
             }
+            ProfileActivities(c, userId)
             d?.bio?.let { bio ->
                 SheetLabelInline("About me")
                 MarkdownText(c, bio)
@@ -536,6 +554,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                     }
                 }
             }
+            if (!isMe) NoteField(c, userId)
             if (!isMe && rel?.type != 2) {
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { confirmBlock = true }) { Text("Block", color = MaterialTheme.colorScheme.error) }
@@ -562,7 +581,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
 }
 
 @Composable
-private fun SheetLabelInline(text: String) {
+internal fun SheetLabelInline(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,

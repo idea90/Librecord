@@ -288,6 +288,14 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
                     leadingIcon = { Icon(Icons2.People, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     colors = chipColors,
                 )
+                val requests = c.messageRequests().size
+                if (requests > 0) FilterChip(
+                    selected = false,
+                    onClick = { nav.push("requests") },
+                    label = { Text("Requests · $requests") },
+                    leadingIcon = { Icon(Icons2.Mail, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    colors = chipColors,
+                )
                 FilterChip(
                     selected = false,
                     onClick = { nav.push("saved") },
@@ -704,10 +712,10 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
     }
 }
 
-private fun isVoiceLike(c: Channel) = c.type == ChannelType.VOICE || c.type == ChannelType.STAGE
+internal fun isVoiceLike(c: Channel) = c.type == ChannelType.VOICE || c.type == ChannelType.STAGE
 
 /** Channels in Discord's order: loose ones first, then each category with its channels. */
-private fun ordered(channels: List<Channel>): List<Pair<Channel?, List<Channel>>> {
+internal fun ordered(channels: List<Channel>): List<Pair<Channel?, List<Channel>>> {
     val byPos = compareBy<Channel>({ isVoiceLike(it) }, { it.position }, { it.id.toLongOrNull() ?: 0L })
     val loose = channels.filter { it.type != ChannelType.CATEGORY && it.parentId == null }.sortedWith(byPos)
     val cats = channels.filter { it.type == ChannelType.CATEGORY }.sortedWith(compareBy({ it.position }, { it.id.toLongOrNull() ?: 0L }))
@@ -720,7 +728,7 @@ private fun ordered(channels: List<Channel>): List<Pair<Channel?, List<Channel>>
     return out
 }
 
-private val shownTypes = setOf(
+internal val shownTypes = setOf(
     ChannelType.TEXT, ChannelType.ANNOUNCEMENT, ChannelType.VOICE, ChannelType.STAGE, ChannelType.FORUM, 16,
 )
 
@@ -729,12 +737,17 @@ private val shownTypes = setOf(
 internal fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit, onMenu: (Channel) -> Unit) {
     val collapsed = remember(g.id) { mutableStateMapOf<String, Boolean>() }
     val hideNsfw = c.prefs.hideNsfw
+    val picking = c.settingsFor(g.id)?.optInOnly == true
     val groups = ordered(
-        c.visibleChannels(g).filter { (it.type == ChannelType.CATEGORY || it.type in shownTypes) && !(hideNsfw && it.nsfw) }
-    )
+        c.visibleChannels(g).filter {
+            (it.type == ChannelType.CATEGORY || (it.type in shownTypes && c.shownInBrowse(it))) && !(hideNsfw && it.nsfw)
+        }
+    ).filter { (cat, kids) -> cat == null || kids.isNotEmpty() || !picking }
     val current = nav.lastChannel[g.id]
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
         item(key = "header") { ServerHeader(c, g, nav, top, onGuildMenu) }
+        if (c.rulesPending[g.id] == true) item(key = "rules") { RulesBanner(c, g.id) }
+        item(key = "events") { EventsRow(c, g.id) }
         item(key = "gap") { Spacer(Modifier.height(6.dp)) }
         for ((cat, kids) in groups) {
             if (cat != null) {
@@ -775,7 +788,7 @@ internal fun ChannelList(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
                     items(voice, key = { "v${ch.id}:${it.userId}" }) { v -> VoiceMemberRow(c, g.id, v) }
                 }
                 if (!closed && !isVoiceLike(ch) && !ch.isForum) {
-                    val threads = c.threadsOf(ch).filter { c.isUnread(it) || c.mentions(it) > 0 || it.ownerId == c.me?.id }.take(5)
+                    val threads = c.threadsOf(ch).filter { c.isUnread(it) || c.mentions(it) > 0 || it.ownerId == c.me?.id || c.joinedThreads[it.id] == true }.take(5)
                     items(threads, key = { "t" + it.id }) { t ->
                         ThreadRow(c, t, onClick = { nav.openChannel(t.id) }, onLongClick = { onMenu(t) })
                     }

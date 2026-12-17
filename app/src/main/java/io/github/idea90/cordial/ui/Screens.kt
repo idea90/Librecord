@@ -364,9 +364,17 @@ fun MembersScreen(c: DiscordClient, channelId: String) {
 
 private class ThreadPage(val threads: List<Channel>, val more: Boolean)
 
-private suspend fun loadThreads(c: DiscordClient, channelId: String, guildId: String?, offset: Int, archived: Boolean): ThreadPage {
-    val o = c.api { it.forumPosts(channelId, offset, archived) }
+private suspend fun loadThreads(
+    c: DiscordClient, channelId: String, guildId: String?, offset: Int, archived: Boolean,
+    sortBy: String = "last_message_time", tags: List<String> = emptyList(),
+): ThreadPage {
+    val o = c.api { it.forumPosts(channelId, offset, archived, sortBy, tags) }
     val threads = Parse.run { o.optJSONArray("threads").mapObjects { channel(it, guildId) } }
+    // The threads you're in come back as thread members.
+    val me = c.me?.id
+    o.optJSONArray("members")?.let { a ->
+        c.markJoined((0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("user_id") == me }.map { it.optString("id") })
+    }
     // Remember who started each post, so names show.
     val firsts = o.optJSONArray("first_messages")
     if (firsts != null) c.rememberAll(Parse.messages(firsts))
@@ -434,6 +442,7 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
     var generation by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    var newest by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun load(reset: Boolean) {
         // A reset (switching Active and Older) wins over a page still loading.
@@ -443,7 +452,11 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
         val gen = generation
         scope.launch {
             try {
-                val page = loadThreads(c, channelId, forum?.guildId, posts.size, archived)
+                val page = loadThreads(
+                    c, channelId, forum?.guildId, posts.size, archived,
+                    sortBy = if (newest) "creation_time" else "last_message_time",
+                    tags = listOfNotNull(tag),
+                )
                 if (gen != generation) return@launch
                 posts.addAll(page.threads.filter { p -> posts.none { it.id == p.id } })
                 more = page.more
@@ -456,7 +469,7 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
     }
 
     var posting by remember { mutableStateOf(false) }
-    LaunchedEffect(channelId, archived) { load(true) }
+    LaunchedEffect(channelId, archived, newest, tag) { load(true) }
     if (posting && forum != null) NewPostSheet(c, forum) { posting = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         BackBar(forum?.name ?: "Forum", forum?.topic?.replace('\n', ' '), onBack = { nav.back() }) {
@@ -471,6 +484,7 @@ fun ForumScreen(c: DiscordClient, channelId: String) {
         ) {
             FilterChip(selected = !archived, onClick = { archived = false }, label = { Text("Active") })
             FilterChip(selected = archived, onClick = { archived = true }, label = { Text("Older") })
+            FilterChip(selected = newest, onClick = { newest = !newest }, label = { Text(if (newest) "Newest first" else "Recent activity") })
             for ((id, name) in tagNames) {
                 FilterChip(selected = tag == id, onClick = { tag = if (tag == id) null else id }, label = { Text(name) })
             }

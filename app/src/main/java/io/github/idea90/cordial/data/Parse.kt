@@ -80,6 +80,8 @@ object Parse {
             availableTags = o.optJSONArray("available_tags").mapObjects { t ->
                 ForumTag(t.optString("id"), t.optString("name"), t.str("emoji_name"), t.str("emoji_id"))
             },
+            messageRequest = o.optBoolean("is_message_request"),
+            spam = o.optBoolean("is_spam"),
         )
     }
 
@@ -113,7 +115,7 @@ object Parse {
     fun guildSettings(o: JSONObject): GuildSettings {
         val overrides = HashMap<String, ChannelSettings>()
         fun put(c: JSONObject, id: String) {
-            overrides[id] = ChannelSettings(c.optBoolean("muted"), c.optInt("message_notifications", 3), muteEnd(c))
+            overrides[id] = ChannelSettings(c.optBoolean("muted"), c.optInt("message_notifications", 3), muteEnd(c), c.optInt("flags"))
         }
         when (val co = o.opt("channel_overrides")) {
             is JSONArray -> co.mapObjects { c -> put(c, c.optString("channel_id")) }
@@ -127,6 +129,38 @@ object Parse {
             channels = overrides,
             suppressRoles = o.optBoolean("suppress_roles"),
             muteEnd = muteEnd(o),
+            flags = o.optInt("flags"),
+        )
+    }
+
+    /** Someone's activities, without the custom status (shown on its own). */
+    fun activities(p: JSONObject): List<Activity> = p.optJSONArray("activities").mapObjects { a ->
+        val type = a.optInt("type")
+        if (type == 4 || type == 6) return@mapObjects null
+        val app = a.str("application_id")
+        val assets = a.optJSONObject("assets")
+        val key = assets?.str("large_image") ?: assets?.str("small_image")
+        val image = key?.let { k ->
+            when {
+                k.startsWith("spotify:") -> "https://i.scdn.co/image/" + k.removePrefix("spotify:")
+                k.startsWith("mp:") -> "https://media.discordapp.net/" + k.removePrefix("mp:")
+                k.startsWith("youtube:") -> "https://i.ytimg.com/vi/" + k.removePrefix("youtube:") + "/hqdefault.jpg"
+                k.startsWith("twitch:") -> "https://static-cdn.jtvnw.net/previews-ttv/live_user_" + k.removePrefix("twitch:") + "-320x180.jpg"
+                app != null && !k.contains(':') -> "https://cdn.discordapp.com/app-assets/$app/$k.png"
+                else -> null
+            }
+        }
+        val ts = a.optJSONObject("timestamps")
+        Activity(
+            type = type,
+            name = a.optString("name"),
+            details = a.str("details"),
+            state = a.str("state"),
+            start = ts?.optLong("start")?.takeIf { it > 0 },
+            end = ts?.optLong("end")?.takeIf { it > 0 },
+            image = image,
+            imageText = assets?.str("large_text"),
+            url = a.str("url"),
         )
     }
 

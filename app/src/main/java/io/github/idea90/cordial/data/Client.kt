@@ -383,7 +383,70 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     /** DMs with the newest conversation first. */
     fun sortedDms(): List<Channel> =
-        dms.sortedWith { a, b -> idCompare(lastMessage[b.id] ?: b.lastMessageId ?: b.id, lastMessage[a.id] ?: a.lastMessageId ?: a.id) }
+        dms.filter { !it.messageRequest && !it.spam }
+            .sortedWith { a, b -> idCompare(lastMessage[b.id] ?: b.lastMessageId ?: b.id, lastMessage[a.id] ?: a.lastMessageId ?: a.id) }
+
+    /** DMs from people you don't know, waiting for you to accept them; spam ones last. */
+    fun messageRequests(): List<Channel> =
+        dms.filter { it.messageRequest || it.spam }
+            .sortedWith(compareBy<Channel> { it.spam }.thenComparator { a, b -> idCompare(b.lastMessageId ?: b.id, a.lastMessageId ?: a.id) })
+
+    /** Someone's activities: playing, listening, watching. */
+    val activities = mutableStateMapOf<String, List<Activity>>()
+
+    /** Threads you've joined (followed). */
+    val joinedThreads = mutableStateMapOf<String, Boolean>()
+
+    /** Servers whose rules you still have to accept before you can talk. */
+    val rulesPending = mutableStateMapOf<String, Boolean>()
+
+    fun markJoined(ids: Collection<String>) { ids.forEach { joinedThreads[it] = true } }
+
+    fun joinThread(t: Channel, join: Boolean) = chatAction(if (join) "Couldn't join the thread" else "Couldn't leave the thread", done = {
+        if (join) joinedThreads[t.id] = true else joinedThreads.remove(t.id)
+        notice = if (join) "Joined. You'll see this thread in the channel list." else "Left the thread."
+    }) { r -> if (join) r.joinThread(t.id) else r.leaveThread(t.id) }
+
+    fun acceptRequest(ch: Channel, done: () -> Unit = {}) = chatAction("Couldn't accept", done = {
+        notice = "Accepted. ${ch.title} can message you now."
+        done()
+    }) { r -> putChannel(Parse.channel(r.acceptRequest(ch.id), null, users)) }
+
+    fun rejectRequest(ch: Channel, done: () -> Unit = {}) = chatAction("Couldn't ignore it", done = {
+        dms.removeAll { it.id == ch.id }
+        done()
+    }) { r -> r.rejectRequest(ch.id) }
+
+    /** A group's picture: an image data URI, or "" to remove it. */
+    fun setGroupIcon(ch: Channel, icon: String) = chatAction("Couldn't change the group picture", done = { notice = "Group picture changed." }) { r ->
+        putChannel(Parse.channel(r.editChannel(ch.id, JSONObject().put("icon", icon.ifEmpty { JSONObject.NULL })), null, users))
+    }
+
+    /** Browse channels: show only picked channels in a server, or all of them. */
+    fun setOptInMode(guildId: String, onlyPicked: Boolean) {
+        val old = guildSettings[guildId]?.flags ?: 0
+        val flags = (old and ((1 shl 13) or (1 shl 14)).inv()) or (if (onlyPicked) 1 shl 14 else 1 shl 13)
+        applySettingsLocally(guildId) { it.copy(flags = flags) }
+        pushSettings(guildId, JSONObject().put("flags", flags))
+    }
+
+    fun setOptIn(ch: Channel, on: Boolean) {
+        val gid = ch.guildId ?: return
+        val old = guildSettings[gid]?.channels?.get(ch.id) ?: ChannelSettings()
+        val flags = if (on) old.flags or (1 shl 12) else old.flags and (1 shl 12).inv()
+        applySettingsLocally(gid) { s -> s.copy(channels = s.channels + (ch.id to old.copy(flags = flags))) }
+        pushSettings(gid, JSONObject().put("channel_overrides", JSONObject().put(ch.id, JSONObject().put("flags", flags))))
+    }
+
+    /** Whether a channel shows in a server where you picked which ones to see. */
+    fun shownInBrowse(ch: Channel): Boolean {
+        val s = guildSettings[ch.guildId ?: return true] ?: return true
+        if (!s.optInOnly) return true
+        // Picking channels with nothing picked would hide the whole server; show it all instead.
+        if (s.channels.values.none { it.optedIn }) return true
+        fun picked(id: String?) = id != null && s.channels[id]?.optedIn == true
+        return picked(ch.id) || picked(ch.parentId) || mentions(ch) > 0
+    }
 
     fun friends(): List<Relationship> = relationships.filter { it.type == 1 }.sortedBy { it.user.displayName.lowercase() }
 
@@ -752,6 +815,28 @@ class DiscordClient(context: Context, val userAgent: String) {
                 }
             } catch (e: Exception) {
                 translations[m.id] = Translation(null, null, failed = true)
+            }
+        }
+    }
+
+    /** Sends a poll: a question, 2 to 10 answers, open for [hours]. */
+    fun sendPoll(channelId: String, question: String, answers: List<String>, hours: Int, multiple: Boolean) {
+        val r = rest ?: return
+        val nonce = newNonce()
+        val poll = JSONObject()
+            .put("question", JSONObject().put("text", question))
+            .put("answers", JSONArray(answers.map { JSONObject().put("poll_media", JSONObject().put("text", it)) }))
+            .put("duration", hours)
+            .put("allow_multiselect", multiple)
+            .put("layout_type", 1)
+        scope.launch {
+            try {
+                val sent = r.send(channelId, "", nonce, null, emptyList(), poll = poll)
+                upsert(sent)
+                readState[channelId] = sent.id
+                bumpLast(channelId, sent.id)
+            } catch (e: Exception) {
+                notice = errorText(e, "Poll not sent")
             }
         }
     }
@@ -1342,9 +1427,11 @@ class DiscordClient(context: Context, val userAgent: String) {
             "READY_SUPPLEMENTAL" -> {
                 val pres = HashMap<String, Pair<String, String?>>()
                 val mp = d.optJSONObject("merged_presences")
-                mp?.optJSONArray("friends").mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second } }
+                val acts = HashMap<String, List<Activity>>()
+                mp?.optJSONArray("friends").mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second; acts[it.first] = Parse.activities(p) } }
                 val gp = mp?.optJSONArray("guilds")
-                if (gp != null) for (i in 0 until gp.length()) gp.optJSONArray(i).mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second } }
+                if (gp != null) for (i in 0 until gp.length()) gp.optJSONArray(i).mapObjects { p -> readPresence(p)?.let { pres[it.first] = it.second; acts[it.first] = Parse.activities(p) } }
+                scope.launch { acts.forEach { (id, a) -> if (a.isEmpty()) activities.remove(id) else activities[id] = a } }
                 val voice = ArrayList<Pair<String, VoiceState>>()
                 d.optJSONArray("guilds").mapObjects { g ->
                     val gid = g.optString("id")
@@ -1363,9 +1450,11 @@ class DiscordClient(context: Context, val userAgent: String) {
                     // Find your roles here on the main thread: READY sets `me` there, and a server that
                     // arrives just after READY used to see no `me` yet, get no roles, and count as admin.
                     val myId = me?.id
-                    val roles = if (myId == null) null else memberArray.mapObjects { m ->
+                    val mine = if (myId == null) null else memberArray.mapObjects { m ->
                         if (m.optJSONObject("user")?.optString("id") == myId || m.optString("user_id") == myId) m else null
-                    }.firstOrNull()?.let { rolesOf(it) }
+                    }.firstOrNull()
+                    val roles = mine?.let { rolesOf(it) }
+                    if (mine?.optBoolean("pending") == true) rulesPending[g.id] = true
                     putGuild(if (roles != null) g.copy(myRoles = roles) else g)
                     voice.forEach { voiceStates["${g.id}:${it.userId}"] = it }
                 }
@@ -1419,9 +1508,13 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val gid = d.optString("guild_id")
                 val uid = d.optJSONObject("user")?.optString("id") ?: return
                 val info = Parse.member(d)
+                val pending = d.optBoolean("pending")
                 scope.launch {
                     if (info != null) members["$gid:$uid"] = info
-                    if (uid == me?.id) updateGuild(gid) { it.copy(myRoles = info?.roles ?: it.myRoles) }
+                    if (uid == me?.id) {
+                        updateGuild(gid) { it.copy(myRoles = info?.roles ?: it.myRoles) }
+                        if (pending) rulesPending[gid] = true else rulesPending.remove(gid)
+                    }
                 }
             }
             "GUILD_MEMBER_LIST_UPDATE" -> {
@@ -1462,7 +1555,24 @@ class DiscordClient(context: Context, val userAgent: String) {
                     else updateGuild(gid) { g -> g.copy(channels = g.channels.filter { it.id != id }) }
                 }
             }
-            "THREAD_CREATE", "THREAD_UPDATE" -> scope.launch { putThread(Parse.channel(d, null, users)) }
+            "THREAD_CREATE", "THREAD_UPDATE" -> {
+                val joined = d.has("member")
+                scope.launch {
+                    putThread(Parse.channel(d, null, users))
+                    if (joined) joinedThreads[d.optString("id")] = true
+                }
+            }
+            "THREAD_MEMBER_UPDATE" -> {
+                val id = d.optString("id")
+                if (d.optString("user_id") == me?.id) scope.launch { joinedThreads[id] = true }
+            }
+            "THREAD_MEMBERS_UPDATE" -> {
+                val id = d.optString("id")
+                val myId = me?.id ?: return
+                val added = d.optJSONArray("added_members").mapObjects { if (it.optString("user_id") == myId) true else null }.isNotEmpty()
+                val removed = Parse.strings(d.optJSONArray("removed_member_ids")).contains(myId)
+                scope.launch { if (added) joinedThreads[id] = true else if (removed) joinedThreads.remove(id) }
+            }
             "THREAD_DELETE" -> {
                 val id = d.optString("id")
                 val gid = d.optString("guild_id")
@@ -1471,7 +1581,9 @@ class DiscordClient(context: Context, val userAgent: String) {
             "THREAD_LIST_SYNC" -> {
                 val gid = d.optString("guild_id")
                 val threads = d.optJSONArray("threads").mapObjects { Parse.channel(it, gid) }
+                val mine = d.optJSONArray("members").mapObjects { m -> if (m.optString("user_id") == me?.id) m.optString("id") else null }
                 scope.launch {
+                    mine.forEach { joinedThreads[it] = true }
                     updateGuild(gid) { g ->
                         val ids = threads.map { it.id }.toHashSet()
                         g.copy(threads = g.threads.filter { it.id !in ids } + threads)
@@ -1591,7 +1703,10 @@ class DiscordClient(context: Context, val userAgent: String) {
             "PRESENCE_UPDATE" -> {
                 val p = readPresence(d) ?: return
                 d.optJSONObject("user")?.takeIf { it.has("username") }?.let { val u = Parse.user(it); scope.launch { users[u.id] = u } }
+                val acts = Parse.activities(d)
                 scope.launch {
+                    // Server presences say nothing new about friends seen elsewhere; only replace when there's a list.
+                    if (d.has("activities")) { if (acts.isEmpty()) activities.remove(p.first) else activities[p.first] = acts }
                     presence[p.first] = p.second.first
                     p.second.second?.let { customStatus[p.first] = it } ?: customStatus.remove(p.first)
                 }
@@ -1718,6 +1833,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         val relationships: List<Relationship>,
         val voice: List<Pair<String, VoiceState>>,
         val folders: List<Proto.RawFolder>?,
+        val joinedThreads: Set<String> = emptySet(),
+        val rulesPending: Set<String> = emptySet(),
     )
 
     private fun parseReady(d: JSONObject): Ready {
@@ -1728,6 +1845,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         val merged = d.optJSONArray("merged_members")
         val guildArray = d.optJSONArray("guilds") ?: JSONArray()
         val guilds = ArrayList<Guild>()
+        val joinedIds = HashSet<String>()
+        val pendingIds = HashSet<String>()
         val voice = ArrayList<Pair<String, VoiceState>>()
         for (i in 0 until guildArray.length()) {
             val g = guildArray.optJSONObject(i) ?: continue
@@ -1739,6 +1858,8 @@ class DiscordClient(context: Context, val userAgent: String) {
             }.firstOrNull()
             val guild = Parse.guild(g, mine?.let { rolesOf(it) })
             guilds.add(guild)
+            if (mine?.optBoolean("pending") == true) pendingIds.add(guild.id)
+            g.optJSONArray("threads").mapObjects { t -> if (t.has("member")) joinedIds.add(t.optString("id")); null }
             g.optJSONArray("voice_states").mapObjects { v -> readVoice(v)?.let { voice.add("${guild.id}:${it.userId}" to it) } }
         }
         val dms = d.optJSONArray("private_channels").mapObjects { Parse.channel(it, null, userMap) }
@@ -1778,7 +1899,7 @@ class DiscordClient(context: Context, val userAgent: String) {
                 )
             }
         }
-        return Ready(me, meJson.str("email"), userList, guilds, dms, reads, mentions, settings, relationships, voice, folders)
+        return Ready(me, meJson.str("email"), userList, guilds, dms, reads, mentions, settings, relationships, voice, folders, joinedIds, pendingIds)
     }
 
     private fun applyReady(r: Ready) {
@@ -1794,6 +1915,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         guildSettings.clear(); r.settings.forEach { guildSettings[it.guildId ?: "@me"] = it }
         relationships.clear(); relationships.addAll(r.relationships)
         r.voice.forEach { (k, v) -> voiceStates[k] = v }
+        joinedThreads.clear(); r.joinedThreads.forEach { joinedThreads[it] = true }
+        rulesPending.clear(); r.rulesPending.forEach { rulesPending[it] = true }
         presence[r.me.id] = prefs.status
         if (prefs.customStatus.isNotBlank()) customStatus[r.me.id] = prefs.customStatus
         for (g in r.guilds) {

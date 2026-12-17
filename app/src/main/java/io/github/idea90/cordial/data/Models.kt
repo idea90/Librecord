@@ -63,6 +63,9 @@ data class Channel(
     val messageCount: Int = 0,
     /** Forums: the tags people can put on posts. */
     val availableTags: List<ForumTag> = emptyList(),
+    /** A DM from someone you don't know, waiting for you to accept it; [spam] when Discord thinks it's spam. */
+    val messageRequest: Boolean = false,
+    val spam: Boolean = false,
 ) {
     val isDm: Boolean get() = type == ChannelType.DM || type == ChannelType.GROUP_DM
 
@@ -143,11 +146,18 @@ data class GuildSettings(
     val suppressRoles: Boolean = false,
     /** When a timed mute ends, in epoch milliseconds; null for "until I turn it back on". */
     val muteEnd: Long? = null,
+    /** 1 shl 14: only the channels you picked show (Browse channels); 1 shl 13: all channels show. */
+    val flags: Int = 0,
 ) {
+    val optInOnly: Boolean get() = flags and (1 shl 14) != 0
+
     val mutedNow: Boolean get() = muted && (muteEnd == null || muteEnd > System.currentTimeMillis())
 }
 
-data class ChannelSettings(val muted: Boolean = false, val level: Int = 3, val muteEnd: Long? = null) {
+data class ChannelSettings(val muted: Boolean = false, val level: Int = 3, val muteEnd: Long? = null, val flags: Int = 0) {
+    /** Picked in Browse channels. */
+    val optedIn: Boolean get() = flags and (1 shl 12) != 0
+
     val mutedNow: Boolean get() = muted && (muteEnd == null || muteEnd > System.currentTimeMillis())
 }
 
@@ -394,4 +404,18 @@ data class Poll(
     val multiselect: Boolean,
     /** True once Discord has counted every vote. */
     val finalized: Boolean,
+)
+
+/** What someone is doing: playing, listening, watching... from their presence. */
+data class Activity(
+    /** 0 playing, 1 streaming, 2 listening, 3 watching, 5 competing. */
+    val type: Int,
+    val name: String,
+    val details: String?,
+    val state: String?,
+    val start: Long?,
+    val end: Long?,
+    val image: String?,
+    val imageText: String?,
+    val url: String?,
 )

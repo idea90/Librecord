@@ -261,6 +261,8 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route == "privacy" -> PrivacyScreen(c)
             route == "devices" -> DevicesScreen(c)
             route == "connections" -> ConnectionsScreen(c)
+            route == "requests" -> RequestsScreen(c)
+            route.startsWith("browse/") -> BrowseChannelsScreen(c, arg)
             else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
         }
         }

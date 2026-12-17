@@ -204,6 +204,7 @@ fun MediaPickerSheet(
     title: String = "Photos & videos",
     onCamera: (() -> Unit)? = null,
     onFiles: (() -> Unit)? = null,
+    onPoll: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var access by remember { mutableStateOf(galleryAccess(context)) }
@@ -325,6 +326,7 @@ fun MediaPickerSheet(
                             }
                         },
                         onFiles = onFiles,
+                        onPoll = onPoll,
                     )
                     all == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     else -> {
@@ -343,6 +345,9 @@ fun MediaPickerSheet(
                             }
                             if (album == ALL && onFiles != null) item(key = "files") {
                                 ActionTile(Icons2.Folder, "Files", scheme.tertiaryContainer, scheme.onTertiaryContainer) { onFiles() }
+                            }
+                            if (album == ALL && onPoll != null) item(key = "poll") {
+                                ActionTile(Icons2.Poll, "Poll", scheme.secondaryContainer, scheme.onSecondaryContainer) { onPoll() }
                             }
                             items(shown, key = { it.uri.toString() }) { item ->
                                 val order = picked.indexOfFirst { it.uri == item.uri }
@@ -486,7 +491,7 @@ private fun GalleryCell(
 }
 
 @Composable
-private fun NoAccess(asked: Boolean, onAllow: () -> Unit, onSettings: () -> Unit, onFiles: (() -> Unit)?) {
+private fun NoAccess(asked: Boolean, onAllow: () -> Unit, onSettings: () -> Unit, onFiles: (() -> Unit)?, onPoll: (() -> Unit)? = null) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -511,6 +516,7 @@ private fun NoAccess(asked: Boolean, onAllow: () -> Unit, onSettings: () -> Unit
             Spacer(Modifier.height(8.dp))
             FilledTonalButton(onClick = onFiles) { Text("Browse files instead") }
         }
+        if (onPoll != null) TextButton(onClick = onPoll) { Text("Create a poll") }
     }
 }
 

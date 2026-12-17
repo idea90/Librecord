@@ -278,6 +278,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> -> addFiles(uris) }
     var gallery by remember { mutableStateOf(false) }
+    var polling by remember { mutableStateOf(false) }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -550,7 +551,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             ) {
             TypingLine(c, channelId)
 
-            if (channel != null && !c.canSend(channel)) {
+            if (channel != null && (channel.messageRequest || channel.spam)) {
+                MessageRequestBar(c, channel, onIgnored = onBack)
+            } else if (channel != null && !c.canSend(channel)) {
                 Text(
                     if (channel.archived) "This thread is archived." else "You can't send messages in this channel.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -634,7 +637,11 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             sizeLimit = MAX_UPLOAD,
             onCamera = { gallery = false; openCamera() },
             onFiles = { gallery = false; filePicker.launch("*/*") },
+            onPoll = { gallery = false; polling = true },
         )
+    }
+    if (polling) {
+        CreatePollSheet(onClose = { polling = false }) { q, answers, hours, multiple -> c.sendPoll(channelId, q, answers, hours, multiple) }
     }
     if (picker) {
         PickerSheet(

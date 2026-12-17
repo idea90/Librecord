@@ -133,12 +133,14 @@ class Rest(private val token: String, private val userAgent: String) {
         stickerIds: List<String> = emptyList(),
         flags: Int = 0,
         onProgress: ((Float) -> Unit)? = null,
+        poll: JSONObject? = null,
     ): Message {
         val payload = JSONObject()
             .put("content", content)
             .put("nonce", nonce)
             .put("tts", false)
         if (flags != 0) payload.put("flags", flags)
+        poll?.let { payload.put("poll", it) }
         if (stickerIds.isNotEmpty()) payload.put("sticker_ids", JSONArray(stickerIds))
         if (replyTo != null) {
             payload.put("message_reference", JSONObject().put("message_id", replyTo).put("fail_if_not_exists", false))
@@ -506,6 +508,61 @@ class Rest(private val token: String, private val userAgent: String) {
         }
     }
 
+    // ---- Threads, notes, message requests, events, rules ----
+
+    suspend fun joinThread(id: String) {
+        call { request("/channels/$id/thread-members/@me").put(jsonBody(JSONObject())).build() }
+    }
+
+    suspend fun leaveThread(id: String) {
+        call { request("/channels/$id/thread-members/@me").delete().build() }
+    }
+
+    /** Your private note on someone; null when there's none. */
+    suspend fun note(userId: String): String? = try {
+        JSONObject(call { request("/users/@me/notes/$userId").get().build() }).optString("note").ifBlank { null }
+    } catch (e: HttpException) {
+        if (e.code == 404) null else throw e
+    }
+
+    suspend fun setNote(userId: String, note: String) {
+        call { request("/users/@me/notes/$userId").put(jsonBody(JSONObject().put("note", note))).build() }
+    }
+
+    suspend fun acceptRequest(channelId: String): JSONObject = JSONObject(call {
+        request("/channels/$channelId/recipients/@me").put(jsonBody(JSONObject().put("consent_status", 2))).build()
+    })
+
+    suspend fun rejectRequest(channelId: String) {
+        call { request("/channels/$channelId/recipients/@me").delete().build() }
+    }
+
+    suspend fun editChannel(channelId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/channels/$channelId").patch(jsonBody(body)).build() })
+
+    suspend fun events(guildId: String): JSONArray =
+        JSONArray(call { request("/guilds/$guildId/scheduled-events?with_user_count=true").get().build() })
+
+    /** The events in a server you said you're interested in. */
+    suspend fun myEvents(guildId: String): JSONArray =
+        JSONArray(call { request("/users/@me/scheduled-events?guild_ids=$guildId").get().build() })
+
+    suspend fun eventInterest(guildId: String, eventId: String, on: Boolean) {
+        call {
+            val b = request("/guilds/$guildId/scheduled-events/$eventId/users/@me")
+            (if (on) b.put(jsonBody(JSONObject())) else b.delete()).build()
+        }
+    }
+
+    suspend fun memberVerification(guildId: String): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/member-verification").get().build() })
+
+    /** Sends your answers to a server's rules; the reply says whether you're in or waiting for a moderator. */
+    suspend fun submitVerification(guildId: String, body: JSONObject): JSONObject {
+        val text = call { request("/guilds/$guildId/requests/@me").put(jsonBody(body)).build() }
+        return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+    }
+
     suspend fun leaveGuild(guildId: String) {
         call { request("/users/@me/guilds/$guildId").delete(jsonBody(JSONObject().put("lurking", false))).build() }
     }
@@ -515,8 +572,12 @@ class Rest(private val token: String, private val userAgent: String) {
         JSONObject(call { request("/gifs/trending?provider=tenor&locale=en-US&media_format=mp4").get().build() })
 
     /** Posts in a forum channel, newest activity first. */
-    suspend fun forumPosts(channelId: String, offset: Int, archived: Boolean): JSONObject {
-        val q = "?archived=$archived&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=$offset"
+    suspend fun forumPosts(
+        channelId: String, offset: Int, archived: Boolean,
+        sortBy: String = "last_message_time", tags: List<String> = emptyList(),
+    ): JSONObject {
+        val q = "?archived=$archived&sort_by=$sortBy&sort_order=desc&limit=25&tag_setting=match_some&offset=$offset" +
+            tags.joinToString("") { "&tag=$it" }
         return JSONObject(call { request("/channels/$channelId/threads/search$q").get().build() })
     }
 
