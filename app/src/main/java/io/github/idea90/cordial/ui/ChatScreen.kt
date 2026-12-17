@@ -22,6 +22,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -598,15 +599,20 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onRemoveUpload = { uploads.remove(it) },
-                    onSend = {
+                    onSend = { silentSend ->
                         val e = editing
-                        val body = resolveMentions(c, channel, text.trim())
+                        var raw = text.trim()
+                        // "@silent" at the start sends without notifying anyone, as in Discord.
+                        var silent = silentSend
+                        if (e == null) SILENT_PREFIX.find(raw)?.let { raw = raw.substring(it.range.last + 1).trim(); silent = true }
+                        val body = resolveMentions(c, channel, raw)
                         if (e != null) {
                             if (body.isNotEmpty() && body != e.content) c.edit(e, body)
                             editing = null
                         } else if (body.isNotEmpty() || uploads.isNotEmpty()) {
                             EmojiUsage.recordMessage(context, body)
-                            c.send(channelId, body, replyTo, uploads.toList())
+                            c.send(channelId, body, replyTo, uploads.toList(), silent = silent)
+                            if (silent) c.notice = "Sent silently: no one was notified."
                             uploads.clear()
                             replyTo = null
                             scope.launch { listState.animateScrollToItem(0) }
@@ -728,6 +734,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             }
             if (m.content.isNotEmpty()) {
                 item("Copy text", Icons2.Copy) { clipboard.setText(AnnotatedString(m.content)) }
+                if (!m.pending && !m.failed) {
+                    val shown = c.translations[m.id]?.let { !it.failed } == true
+                    item(if (shown) "Show original" else "Translate", Icons2.Translate) { c.translate(m) }
+                }
             }
             m.raw?.let { raw ->
                 item("Copy message data", Icons2.Copy) {
@@ -822,7 +832,7 @@ private fun Composer(
     onEmoji: () -> Unit,
     onMic: () -> Unit,
     onRemoveUpload: (Upload) -> Unit,
-    onSend: () -> Unit,
+    onSend: (silent: Boolean) -> Unit,
 ) {
     var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val value = if (tfv.text == text) tfv else TextFieldValue(text, TextRange(text.length))
@@ -907,6 +917,16 @@ private fun Composer(
             }
             }
             }
+            if (editing == null && SILENT_PREFIX.containsMatchIn(text.trimStart())) {
+                Row(Modifier.padding(start = 24.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons2.BellOff, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Silent message: no one gets a notification",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -965,17 +985,33 @@ private fun Composer(
                         modifier = Modifier.size(50.dp).clip(sendShape),
                     ) { Icon(Icons2.Mic, contentDescription = "Record a voice message") }
                 } else {
-                    IconButton(
-                        onClick = onSend,
-                        enabled = !empty,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = sendBg,
-                            contentColor = sendFg,
-                            disabledContainerColor = round,
-                        ),
-                        modifier = Modifier.size(50.dp).clip(sendShape),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = if (editing != null) "Save" else "Send")
+                    // Tap to send; hold to send without notifying anyone.
+                    var silentMenu by remember { mutableStateOf(false) }
+                    Box {
+                        Box(
+                            Modifier.size(50.dp).clip(sendShape).background(if (empty) round else sendBg)
+                                .combinedClickable(
+                                    enabled = !empty,
+                                    onClickLabel = if (editing != null) "Save" else "Send",
+                                    onLongClickLabel = if (editing == null) "Send silently" else null,
+                                    onClick = { onSend(false) },
+                                    onLongClick = if (editing == null) ({ silentMenu = true }) else null,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = if (editing != null) "Save" else "Send",
+                                tint = if (empty) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) else sendFg,
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(expanded = silentMenu, onDismissRequest = { silentMenu = false }) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Send silently") },
+                                leadingIcon = { Icon(Icons2.BellOff, contentDescription = null) },
+                                onClick = { silentMenu = false; onSend(true) },
+                            )
+                        }
                     }
                 }
             }
@@ -1127,3 +1163,5 @@ private fun readUpload(context: android.content.Context, uri: Uri): Upload? = ru
     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
     Upload(name, mime, bytes)
 }.getOrNull()
+
+private val SILENT_PREFIX = Regex("^@silent(\\s+|$)", RegexOption.IGNORE_CASE)

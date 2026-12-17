@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -40,6 +41,30 @@ class HttpException(val code: Int, val body: String) : IOException("Discord answ
         o.optJSONArray("_errors")?.optJSONObject(0)?.optString("message")?.ifBlank { null }?.let { return it }
         for (k in o.keys()) o.optJSONObject(k)?.let { inner -> firstFieldError(inner)?.let { return it } }
         return null
+    }
+}
+
+/** Tells how much of a request body has gone out, from 0 to 1, about every percent. */
+private class ProgressBody(private val inner: RequestBody, private val onProgress: (Float) -> Unit) : RequestBody() {
+    override fun contentType() = inner.contentType()
+    override fun contentLength() = inner.contentLength()
+    override fun writeTo(sink: okio.BufferedSink) {
+        val total = contentLength().toFloat()
+        var sent = 0L
+        var last = -1
+        val counting = object : okio.ForwardingSink(sink) {
+            override fun write(source: okio.Buffer, byteCount: Long) {
+                super.write(source, byteCount)
+                sent += byteCount
+                if (total > 0) {
+                    val pct = (sent * 100 / total).toInt()
+                    if (pct != last) { last = pct; onProgress((sent / total).coerceAtMost(1f)) }
+                }
+            }
+        }
+        val buffered = counting.buffer()
+        inner.writeTo(buffered)
+        buffered.flush()
     }
 }
 
@@ -106,11 +131,14 @@ class Rest(private val token: String, private val userAgent: String) {
         replyTo: String?,
         uploads: List<Upload>,
         stickerIds: List<String> = emptyList(),
+        flags: Int = 0,
+        onProgress: ((Float) -> Unit)? = null,
     ): Message {
         val payload = JSONObject()
             .put("content", content)
             .put("nonce", nonce)
             .put("tts", false)
+        if (flags != 0) payload.put("flags", flags)
         if (stickerIds.isNotEmpty()) payload.put("sticker_ids", JSONArray(stickerIds))
         if (replyTo != null) {
             payload.put("message_reference", JSONObject().put("message_id", replyTo).put("fail_if_not_exists", false))
@@ -127,7 +155,7 @@ class Rest(private val token: String, private val userAgent: String) {
             uploads.forEachIndexed { i, u ->
                 mb.addFormDataPart("files[$i]", u.name, u.bytes.toRequestBody(u.mime.toMediaType()))
             }
-            mb.build()
+            mb.build().let { if (onProgress != null) ProgressBody(it, onProgress) else it }
         }
         val res = call { request("/channels/$channelId/messages").post(body).build() }
         return Parse.message(JSONObject(res))

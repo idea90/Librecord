@@ -270,7 +270,12 @@ fun MessageItem(
                         }
                     }
                     // A message that is only a GIF or image link shows the picture without the link, as in Discord.
-                    if (m.content.isNotBlank() && !(c.prefs.showEmbeds && mediaOnlyLabel(m) != null)) MessageBody(c, m)
+                    val translation = c.translations[m.id]
+                    if (m.content.isNotBlank() && !(c.prefs.showEmbeds && mediaOnlyLabel(m) != null)) {
+                        val translated = translation?.text
+                        if (translated != null) MessageBody(c, m.copy(content = translated)) else MessageBody(c, m)
+                    }
+                    if (translation != null) TranslationNote(c, m, translation)
                     if (bubbles) {
                         Text(
                             Format.clock(m.timestamp) + if (m.editedTimestamp != null) " · edited" else "",
@@ -282,6 +287,7 @@ fun MessageItem(
                         Text("(edited)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     for (a in m.attachments) AttachmentView(c, a, m.flags and 8192 != 0, onOpenImage)
+                    if (m.pending && m.attachments.isNotEmpty()) UploadProgress(c, m)
                     for (st in m.stickers) StickerView(st)
                     if (c.prefs.showEmbeds) for (e in m.embeds) EmbedView(c, m, e, onOpenImage)
                     for (code in remember(m.content) { inviteCodes(m.content) }) InviteCard(c, code)
@@ -1131,5 +1137,43 @@ fun DayDivider(ts: String) {
             modifier = Modifier.padding(horizontal = 10.dp),
         )
         HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Under a translated message: where it was translated from, and the way back to the original. */
+@Composable
+private fun TranslationNote(c: DiscordClient, m: Message, t: DiscordClient.Translation) {
+    Text(
+        when {
+            t.failed -> "Couldn't translate this. Tap to try again."
+            t.text == null -> "Translating…"
+            else -> "Translated" + (t.from?.let { " from " + io.github.idea90.cordial.net.Translate.name(it) } ?: "") + " by Google · Show original"
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = if (t.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 2.dp).clickable(enabled = t.text != null || t.failed) {
+            if (t.failed) c.translate(m) else c.translations.remove(m.id)
+        },
+    )
+}
+
+/** A bar for files still going up to Discord. */
+@Composable
+private fun UploadProgress(c: DiscordClient, m: Message) {
+    val p = m.nonce?.let { c.uploadProgress[it] }
+    val total = m.attachments.sumOf { it.size }
+    Column(Modifier.padding(top = 6.dp).widthIn(max = 320.dp)) {
+        if (p == null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        else androidx.compose.material3.LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+        Text(
+            when {
+                p == null -> "Getting ready…"
+                p >= 1f -> "Almost there…"
+                else -> "Uploading ${(p * 100).toInt()}% of ${Format.size(total)}"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }

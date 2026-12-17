@@ -725,6 +725,37 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
+    /** How far each upload has got (0 to 1), by the message's nonce. */
+    val uploadProgress = mutableStateMapOf<String, Float>()
+
+    // ---- Translation ----
+
+    /** A message's translation: [text] null while it's on its way. */
+    data class Translation(val text: String?, val from: String?, val failed: Boolean = false)
+
+    val translations = mutableStateMapOf<String, Translation>()
+
+    /** Translates a message into the phone's language, or shows the original again. */
+    fun translate(m: Message) {
+        val have = translations[m.id]
+        if (have != null && !have.failed) { translations.remove(m.id); return }
+        translations[m.id] = Translation(null, null)
+        scope.launch {
+            try {
+                val to = io.github.idea90.cordial.net.Translate.target()
+                val (text, from) = io.github.idea90.cordial.net.Translate.translate(m.content, to)
+                if (from != null && from.substringBefore('-') == to.substringBefore('-')) {
+                    translations.remove(m.id)
+                    notice = "That's already in ${io.github.idea90.cordial.net.Translate.name(to)}."
+                } else {
+                    translations[m.id] = Translation(text, from)
+                }
+            } catch (e: Exception) {
+                translations[m.id] = Translation(null, null, failed = true)
+            }
+        }
+    }
+
     /** Sends a message. [onResult] hears whether Discord took it, on every path. */
     fun send(
         channelId: String,
@@ -733,6 +764,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         uploads: List<Upload>,
         stickerIds: List<String> = emptyList(),
         onResult: ((Boolean) -> Unit)? = null,
+        silent: Boolean = false,
     ) {
         val r = rest
         val author = me
@@ -753,6 +785,7 @@ class DiscordClient(context: Context, val userAgent: String) {
             referencedId = replyTo?.id,
             nonce = nonce,
             pending = true,
+            flags = if (silent) SILENT else 0,
             attachments = uploads.mapIndexed { i, u ->
                 Attachment("$nonce-$i", u.name, "", null, u.bytes.size.toLong(), u.mime, null, null)
             },
@@ -760,12 +793,18 @@ class DiscordClient(context: Context, val userAgent: String) {
         list.add(temp)
         scope.launch {
             try {
-                val sent = r.send(channelId, text, nonce, replyTo?.id, uploads, stickerIds)
+                val sent = r.send(
+                    channelId, text, nonce, replyTo?.id, uploads, stickerIds,
+                    flags = if (silent) SILENT else 0,
+                    onProgress = if (uploads.isEmpty()) null else { p -> scope.launch { uploadProgress[nonce] = p } },
+                )
+                uploadProgress.remove(nonce)
                 upsert(sent)
                 readState[channelId] = sent.id
                 bumpLast(channelId, sent.id)
                 onResult?.invoke(true)
             } catch (e: Exception) {
+                uploadProgress.remove(nonce)
                 val i = list.indexOfFirst { it.nonce == nonce && it.pending }
                 if (i >= 0) list[i] = list[i].copy(pending = false, failed = true)
                 notice = errorText(e, "Message not sent")
@@ -1259,6 +1298,7 @@ class DiscordClient(context: Context, val userAgent: String) {
     }
 
     private val MFA_KINDS = setOf("totp", "backup", "password", "sms")
+    private val SILENT = 1 shl 12
 
     fun errorText(e: Exception, what: String): String = when (e) {
         is HttpException -> when (e.code) {
