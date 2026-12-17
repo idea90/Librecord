@@ -309,7 +309,7 @@ fun MessageItem(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (m.reactions.isNotEmpty()) Reactions(m.reactions, onReact)
+                    if (m.reactions.isNotEmpty()) Reactions(c, m, onReact)
                     m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                     if (m.failed) {
                         Text(
@@ -1094,8 +1094,10 @@ private fun ComponentSelect(c: DiscordClient, m: Message, x: Component) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reactions(reactions: List<Reaction>, onReact: (Reaction) -> Unit) {
-
+private fun Reactions(c: DiscordClient, m: Message, onReact: (Reaction) -> Unit) {
+    val reactions = m.reactions
+    var who by remember(m.id) { mutableStateOf<Reaction?>(null) }
+    who?.let { r -> ReactorsSheet(c, m, r) { who = null } }
     FlowRow(
         Modifier.padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1103,10 +1105,10 @@ private fun Reactions(reactions: List<Reaction>, onReact: (Reaction) -> Unit) {
     ) {
         for (r in reactions) {
             Surface(
-                onClick = { onReact(r) },
                 shape = RoundedCornerShape(12.dp),
                 color = if (r.me) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = if (r.me) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { onReact(r) }, onLongClick = { who = r }),
             ) {
                 Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     val id = r.emojiId

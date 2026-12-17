@@ -192,6 +192,11 @@ class Rest(private val token: String, private val userAgent: String) {
         }
     }
 
+    /** Up to 100 people who reacted with this emoji. */
+    suspend fun reactors(channelId: String, messageId: String, emojiKey: String): JSONArray = JSONArray(call {
+        request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}?limit=100").get().build()
+    })
+
     suspend fun removeReaction(channelId: String, messageId: String, emojiKey: String) {
         call {
             request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}/@me")

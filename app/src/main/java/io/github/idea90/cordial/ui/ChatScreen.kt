@@ -551,6 +551,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             ) {
             TypingLine(c, channelId)
 
+            if (channel != null && channel.isThread && !channel.archived && c.joinedThreads[channel.id] != true && channel.ownerId != c.me?.id && c.canSend(channel)) {
+                ThreadJoinBar(c, channel)
+            }
             if (channel != null && (channel.messageRequest || channel.spam)) {
                 MessageRequestBar(c, channel, onIgnored = onBack)
             } else if (channel != null && !c.canSend(channel)) {

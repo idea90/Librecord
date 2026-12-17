@@ -64,6 +64,10 @@ import io.github.idea90.cordial.data.Activity
 import io.github.idea90.cordial.data.Channel
 import io.github.idea90.cordial.data.ChannelType
 import io.github.idea90.cordial.data.DiscordClient
+import io.github.idea90.cordial.data.Message
+import io.github.idea90.cordial.data.Parse
+import io.github.idea90.cordial.data.Reaction
+import io.github.idea90.cordial.data.User
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -693,5 +697,94 @@ private fun RulesSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
             ) { Text(if (busy) "Sending…" else "Submit") }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+// ---------- Who reacted ----------
+
+/** Who reacted to a message, one emoji at a time. */
+@Composable
+fun ReactorsSheet(c: DiscordClient, m: Message, first: Reaction, onClose: () -> Unit) {
+    val nav = LocalNav.current
+    var picked by remember { mutableStateOf(first) }
+    var people by remember { mutableStateOf<List<User>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(picked.apiKey) {
+        people = null
+        error = null
+        try {
+            people = c.api { it.reactors(m.channelId, m.id, picked.apiKey) }.objects().map { Parse.user(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = c.errorText(e, "Couldn't load who reacted")
+        }
+    }
+    AppSheet(onClose) {
+        Text(
+            "Reactions",
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (r in m.reactions) {
+                FilterChip(
+                    selected = r.apiKey == picked.apiKey,
+                    onClick = { picked = r },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val id = r.emojiId
+                            if (id != null) AsyncImage(io.github.idea90.cordial.data.Cdn.emoji(id, r.animated), contentDescription = r.name, modifier = Modifier.size(18.dp))
+                            else Text(r.name, fontSize = 16.sp)
+                            Text(r.count.toString(), modifier = Modifier.padding(start = 6.dp))
+                        }
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val list = people
+        when {
+            list == null -> Text(error ?: "Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+            list.isEmpty() -> Text("No one anymore.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+            else -> for (u in list) {
+                val gid = c.channel(m.channelId)?.guildId
+                Row(
+                    Modifier.fillMaxWidth().clickable { onClose(); nav.profile = u.id to gid }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(u, 36.dp)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(c.member(gid, u.id)?.nick ?: u.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("@" + u.username, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Thread join bar ----------
+
+/** Above the composer in a thread you haven't joined. */
+@Composable
+fun ThreadJoinBar(c: DiscordClient, t: Channel) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer).padding(start = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(
+            "You're not in this thread",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(start = 10.dp).weight(1f),
+        )
+        TextButton(onClick = { c.joinThread(t, true) }) { Text("Join") }
     }
 }
