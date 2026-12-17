@@ -66,6 +66,8 @@ data class Channel(
     /** A DM from someone you don't know, waiting for you to accept it; [spam] when Discord thinks it's spam. */
     val messageRequest: Boolean = false,
     val spam: Boolean = false,
+    /** Slowmode: seconds between messages, 0 when off. */
+    val slowmode: Int = 0,
 ) {
     val isDm: Boolean get() = type == ChannelType.DM || type == ChannelType.GROUP_DM
 

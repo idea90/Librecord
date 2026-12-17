@@ -1149,9 +1149,25 @@ class DiscordClient(context: Context, val userAgent: String) {
         return JSONObject().put("status", prefs.status).put("since", 0).put("activities", activities).put("afk", false)
     }
 
-    fun setStatus(status: String, custom: String) {
+    private var statusClearJob: kotlinx.coroutines.Job? = null
+
+    /** Clears the custom status here once its time is up; Discord clears its own copy. */
+    private fun scheduleStatusClear() {
+        statusClearJob?.cancel()
+        val end = prefs.customStatusEnd
+        if (end <= 0 || prefs.customStatus.isBlank()) return
+        statusClearJob = scope.launch {
+            kotlinx.coroutines.delay((end - System.currentTimeMillis()).coerceAtLeast(0))
+            if (prefs.customStatusEnd == end) setStatus(prefs.status, "")
+        }
+    }
+
+    /** [clearAt] is when the custom status should go away (epoch millis), or 0 to keep it. */
+    fun setStatus(status: String, custom: String, clearAt: Long = if (custom.trim() == prefs.customStatus) prefs.customStatusEnd else 0L) {
         prefs.setStatus(status)
         prefs.setCustomStatus(custom.trim())
+        prefs.setCustomStatusEnd(if (custom.isBlank()) 0L else clearAt)
+        scheduleStatusClear()
         me?.id?.let { presence[it] = status; if (custom.isBlank()) customStatus.remove(it) else customStatus[it] = custom.trim() }
         gateway?.sendOp(3, presenceJson())
         val r = rest ?: return
@@ -1159,7 +1175,9 @@ class DiscordClient(context: Context, val userAgent: String) {
             runCatching {
                 r.settings(
                     JSONObject().put("status", status)
-                        .put("custom_status", if (custom.isBlank()) JSONObject.NULL else JSONObject().put("text", custom.trim()))
+                        .put("custom_status", if (custom.isBlank()) JSONObject.NULL else JSONObject().put("text", custom.trim()).apply {
+                            if (clearAt > 0) put("expires_at", java.time.Instant.ofEpochMilli(clearAt).toString())
+                        })
                 )
             }
         }
@@ -1918,7 +1936,9 @@ class DiscordClient(context: Context, val userAgent: String) {
         joinedThreads.clear(); r.joinedThreads.forEach { joinedThreads[it] = true }
         rulesPending.clear(); r.rulesPending.forEach { rulesPending[it] = true }
         presence[r.me.id] = prefs.status
+        if (prefs.customStatusEnd in 1..System.currentTimeMillis()) { prefs.setCustomStatus(""); prefs.setCustomStatusEnd(0L) }
         if (prefs.customStatus.isNotBlank()) customStatus[r.me.id] = prefs.customStatus
+        scheduleStatusClear()
         for (g in r.guilds) {
             for (c in g.channels) c.lastMessageId?.let { bumpLast(c.id, it) }
             for (t in g.threads) t.lastMessageId?.let { bumpLast(t.id, it) }

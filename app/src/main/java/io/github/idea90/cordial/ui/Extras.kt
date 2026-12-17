@@ -788,3 +788,26 @@ fun ThreadJoinBar(c: DiscordClient, t: Channel) {
         TextButton(onClick = { c.joinThread(t, true) }) { Text("Join") }
     }
 }
+
+// ---------- Slowmode ----------
+
+/** "Slowmode: 10s between messages", counting down after you send. */
+@Composable
+fun SlowmodeLine(seconds: Int, until: Long) {
+    val now by produceState(System.currentTimeMillis(), until) {
+        while (System.currentTimeMillis() < until) { value = System.currentTimeMillis(); delay(250) }
+        value = System.currentTimeMillis()
+    }
+    val left = ((until - now + 999) / 1000).toInt()
+    val span = when {
+        seconds >= 3600 -> "${seconds / 3600}h"
+        seconds >= 60 -> "${seconds / 60}m"
+        else -> "${seconds}s"
+    }
+    Text(
+        if (left > 0) "Slowmode: you can send again in ${left}s" else "Slowmode: $span between messages",
+        style = MaterialTheme.typography.labelSmall,
+        color = if (left > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
+    )
+}

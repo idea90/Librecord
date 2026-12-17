@@ -155,6 +155,9 @@ class Prefs(context: Context) {
         private set
     var customStatus by mutableStateOf(sp.getString("custom_status", "") ?: "")
         private set
+    /** When the custom status clears itself (epoch millis), or 0 for never. */
+    var customStatusEnd by mutableStateOf(sp.getLong("custom_status_end", 0L))
+        private set
     /** Server ids in the order you put them, empty to use Discord's order. */
     var serverOrder by mutableStateOf(readList("server_order"))
         private set
@@ -298,6 +301,7 @@ class Prefs(context: Context) {
     @JvmName("changeHideNsfw") fun setHideNsfw(v: Boolean) { hideNsfw = v; sp.edit().putBoolean("hide_nsfw", v).apply() }
     @JvmName("changeStatus") fun setStatus(v: String) { status = v; sp.edit().putString("status", v).apply() }
     @JvmName("changeCustomStatus") fun setCustomStatus(v: String) { customStatus = v; sp.edit().putString("custom_status", v).apply() }
+    @JvmName("changeCustomStatusEnd") fun setCustomStatusEnd(v: Long) { customStatusEnd = v; sp.edit().putLong("custom_status_end", v).apply() }
 
     @JvmName("changeServerOrder") fun setServerOrder(ids: List<String>) {
         serverOrder = ids

@@ -279,6 +279,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> -> addFiles(uris) }
     var gallery by remember { mutableStateOf(false) }
     var polling by remember { mutableStateOf(false) }
+    var slowUntil by remember(channelId) { mutableStateOf(0L) }
 
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -550,6 +551,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
             ) {
             TypingLine(c, channelId)
+            if (channel != null && channel.slowmode > 0 && !c.can(channel, Permissions.MANAGE_MESSAGES)) {
+                SlowmodeLine(channel.slowmode, slowUntil)
+            }
 
             if (channel != null && channel.isThread && !channel.archived && c.joinedThreads[channel.id] != true && channel.ownerId != c.me?.id && c.canSend(channel)) {
                 ThreadJoinBar(c, channel)
@@ -625,6 +629,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         } else if (body.isNotEmpty() || uploads.isNotEmpty()) {
                             EmojiUsage.recordMessage(context, body)
                             c.send(channelId, body, replyTo, uploads.toList(), silent = silent)
+                            channel?.slowmode?.takeIf { it > 0 }?.let { slowUntil = System.currentTimeMillis() + it * 1000L }
                             if (silent) c.notice = "Sent silently: no one was notified."
                             uploads.clear()
                             replyTo = null

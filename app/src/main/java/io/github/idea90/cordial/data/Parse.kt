@@ -82,6 +82,7 @@ object Parse {
             },
             messageRequest = o.optBoolean("is_message_request"),
             spam = o.optBoolean("is_spam"),
+            slowmode = o.optInt("rate_limit_per_user"),
         )
     }
 

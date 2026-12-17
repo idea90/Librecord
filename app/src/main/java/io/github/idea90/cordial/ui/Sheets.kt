@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -367,6 +369,7 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
         return
     }
     var custom by remember { mutableStateOf(c.prefs.customStatus) }
+    var clearAfter by remember { mutableStateOf(0) }
     var confirmOut by remember { mutableStateOf(false) }
     var editProfile by remember { mutableStateOf(false) }
     if (editProfile) { EditProfileSheet(c) { editProfile = false; onClose() }; return }
@@ -394,7 +397,34 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
                 value = custom, onValueChange = { custom = it.take(128) }, singleLine = true,
                 label = { Text("Custom status") }, modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { c.setStatus(c.prefs.status, custom) }) { Text("Set") }
+            TextButton(onClick = {
+                val now = java.time.ZonedDateTime.now()
+                val end = when (clearAfter) {
+                    0 -> 0L
+                    -1 -> now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+                    else -> System.currentTimeMillis() + clearAfter * 60_000L
+                }
+                c.setStatus(c.prefs.status, custom, end)
+            }) { Text("Set") }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Clear after", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for ((label, minutes) in listOf("Never" to 0, "30 min" to 30, "1 hour" to 60, "4 hours" to 240, "Today" to -1)) {
+                FilterChip(selected = clearAfter == minutes, onClick = { clearAfter = minutes }, label = { Text(label) })
+            }
+        }
+        val end = c.prefs.customStatusEnd
+        if (end > 0 && c.prefs.customStatus.isNotBlank()) {
+            Text(
+                "Your status clears at " + java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SheetLabel("Accounts")
