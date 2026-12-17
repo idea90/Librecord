@@ -21,7 +21,26 @@ import java.util.concurrent.TimeUnit
 class HttpException(val code: Int, val body: String) : IOException("Discord answered $code") {
     /** Discord's own words for the error, when it gave any. */
     val discordMessage: String?
-        get() = runCatching { JSONObject(body).optString("message").ifBlank { null } }.getOrNull()
+        get() = runCatching {
+            val o = JSONObject(body)
+            // "Invalid Form Body" says little; the first field error says what was wrong.
+            o.optJSONObject("errors")?.let { firstFieldError(it) } ?: o.optString("message").ifBlank { null }
+        }.getOrNull()
+
+    /** Discord wants you to confirm it's you first: the ticket and the ways it takes ("totp", "password"...). */
+    val mfa: Pair<String, List<String>>?
+        get() = runCatching {
+            val m = JSONObject(body).optJSONObject("mfa") ?: return@runCatching null
+            val ticket = m.optString("ticket").ifBlank { return@runCatching null }
+            val methods = m.optJSONArray("methods")
+            ticket to (0 until (methods?.length() ?: 0)).mapNotNull { methods!!.optJSONObject(it)?.optString("type")?.ifBlank { null } }
+        }.getOrNull()
+
+    private fun firstFieldError(o: JSONObject): String? {
+        o.optJSONArray("_errors")?.optJSONObject(0)?.optString("message")?.ifBlank { null }?.let { return it }
+        for (k in o.keys()) o.optJSONObject(k)?.let { inner -> firstFieldError(inner)?.let { return it } }
+        return null
+    }
 }
 
 /** A file picked to send with a message. */
@@ -38,10 +57,14 @@ class Rest(private val token: String, private val userAgent: String) {
 
     private val json = "application/json".toMediaType()
 
+    /** Proof of a 2FA code or password from [mfaFinish]; sent with requests while it lasts. */
+    @Volatile var mfaToken: String? = null
+
     private fun request(path: String) = Request.Builder()
         .url(BASE + path)
         .header("Authorization", token)
         .header("User-Agent", userAgent)
+        .also { b -> mfaToken?.let { b.header("X-Discord-MFA-Authorization", it) } }
 
     private suspend fun call(build: () -> Request): String = withContext(Dispatchers.IO) {
         var tries = 0
@@ -381,6 +404,78 @@ class Rest(private val token: String, private val userAgent: String) {
 
     suspend fun setProfile(bio: String, pronouns: String) {
         call { request("/users/@me/profile").patch(jsonBody(JSONObject().put("bio", bio).put("pronouns", pronouns))).build() }
+    }
+
+    // ---- Your account ----
+
+    /** Your own user with the private parts: email, phone, 2FA, Nitro and banner. */
+    suspend fun meFull(): JSONObject = JSONObject(call { request("/users/@me").get().build() })
+
+    /** Changes your user: global_name, avatar, banner, username, email, password... Answers with the new user. */
+    suspend fun editMe(body: JSONObject): JSONObject = JSONObject(call { request("/users/@me").patch(jsonBody(body)).build() })
+
+    /** Confirms a 2FA code (or password) for a ticket, and keeps the proof for the next requests. */
+    suspend fun mfaFinish(ticket: String, type: String, data: String) {
+        val o = JSONObject(call {
+            request("/mfa/finish").post(jsonBody(JSONObject().put("ticket", ticket).put("mfa_type", type).put("data", data))).build()
+        })
+        mfaToken = o.optString("token").ifBlank { null }
+    }
+
+    /** Texts a 2FA code to your phone for a ticket. */
+    suspend fun mfaSms(ticket: String) {
+        call { request("/auth/mfa/sms/send").post(jsonBody(JSONObject().put("ticket", ticket))).build() }
+    }
+
+    suspend fun usernameTaken(name: String): Boolean = JSONObject(call {
+        request("/users/@me/pomelo-attempt").post(jsonBody(JSONObject().put("username", name))).build()
+    }).optBoolean("taken", false)
+
+    /** Emails a code to your current address, before it can be changed. */
+    suspend fun sendEmailCode() {
+        call { request("/users/@me/email").put(jsonBody(JSONObject())).build() }
+    }
+
+    /** Swaps the emailed code for the token that lets the email change. */
+    suspend fun verifyEmailCode(code: String): String = JSONObject(call {
+        request("/users/@me/email/verify-code").post(jsonBody(JSONObject().put("code", code))).build()
+    }).getString("token")
+
+    suspend fun sessions(): JSONArray =
+        JSONObject(call { request("/auth/sessions").get().build() }).optJSONArray("user_sessions") ?: JSONArray()
+
+    suspend fun logoutSessions(hashes: List<String>) {
+        call { request("/auth/sessions/logout").post(jsonBody(JSONObject().put("session_id_hashes", JSONArray(hashes)))).build() }
+    }
+
+    suspend fun connections(): JSONArray = JSONArray(call { request("/users/@me/connections").get().build() })
+
+    suspend fun editConnection(type: String, id: String, body: JSONObject) {
+        call { request("/users/@me/connections/$type/${URLEncoder.encode(id, "UTF-8")}").patch(jsonBody(body)).build() }
+    }
+
+    suspend fun removeConnection(type: String, id: String) {
+        call { request("/users/@me/connections/$type/${URLEncoder.encode(id, "UTF-8")}").delete().build() }
+    }
+
+    /** Where to sign in to the other service to connect it. */
+    suspend fun connectUrl(type: String): String =
+        JSONObject(call { request("/connections/$type/authorize").get().build() }).getString("url")
+
+    suspend fun connectCallback(type: String, body: JSONObject) {
+        call { request("/connections/$type/callback").post(jsonBody(body)).build() }
+    }
+
+    /** Your settings as Discord stores them now: protobuf (PreloadedUserSettings). */
+    suspend fun settingsProto(): ByteArray? = JSONObject(call { request("/users/@me/settings-proto/1").get().build() })
+        .optString("settings").ifBlank { null }?.let { java.util.Base64.getDecoder().decode(it) }
+
+    /** Changes the settings present in [partial]; the rest stay as they are. */
+    suspend fun patchSettingsProto(partial: ByteArray) {
+        call {
+            request("/users/@me/settings-proto/1")
+                .patch(jsonBody(JSONObject().put("settings", java.util.Base64.getEncoder().encodeToString(partial)))).build()
+        }
     }
 
     suspend fun leaveGuild(guildId: String) {

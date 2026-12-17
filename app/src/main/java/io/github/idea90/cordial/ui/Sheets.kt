@@ -396,6 +396,7 @@ fun AccountSheet(c: DiscordClient, onClose: () -> Unit) {
         SheetItem("Add an account", Icons.Filled.Add) { c.addingAccount = true; onClose() }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SheetItem("Edit profile", Icons2.Edit) { editProfile = true }
+        SheetItem("Account", Icons2.Person) { nav.push("account"); onClose() }
         SheetItem("Settings", Icons.Filled.Settings) { nav.push("settings"); onClose() }
         SheetItem("Sign out of ${me.displayName}", color = MaterialTheme.colorScheme.error) { confirmOut = true }
     }

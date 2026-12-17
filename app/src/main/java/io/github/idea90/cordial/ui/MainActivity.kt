@@ -257,6 +257,10 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("media/") -> MediaScreen(c, arg)
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
+            route == "account" -> AccountScreen(c)
+            route == "privacy" -> PrivacyScreen(c)
+            route == "devices" -> DevicesScreen(c)
+            route == "connections" -> ConnectionsScreen(c)
             else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
         }
         }
@@ -264,6 +268,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
         nav.invite?.let { code -> InviteSheet(c, code) { nav.invite = null } }
         c.modal?.let { md -> BotModalSheet(c, md) }
+        c.mfaAsk?.let { ask -> MfaDialog(c, ask) }
         if (ShareInbox.waiting && c.ready) {
             BackHandler { ShareInbox.clear() }
             SharePicker(c) { id ->

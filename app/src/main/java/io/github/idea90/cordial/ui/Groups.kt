@@ -1,5 +1,11 @@
 package io.github.idea90.cordial.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -234,8 +240,8 @@ fun TextFieldDialog(
     )
 }
 
-/** Your display name, pronouns and About me. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Your avatar, banner, display name, pronouns and About me. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun EditProfileSheet(c: DiscordClient, onClose: () -> Unit) {
     val me = c.me ?: return
@@ -244,12 +250,52 @@ fun EditProfileSheet(c: DiscordClient, onClose: () -> Unit) {
     var bio by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // New pictures as data URIs ("" removes), with what to show until they're saved.
+    var avatar by remember { mutableStateOf<String?>(null) }
+    var banner by remember { mutableStateOf<String?>(null) }
+    var avatarShown by remember { mutableStateOf<Any?>(null) }
+    var bannerShown by remember { mutableStateOf<Any?>(null) }
+    var bannerHash by remember { mutableStateOf<String?>(null) }
+    var accent by remember { mutableStateOf<Int?>(null) }
+    var nitro by remember { mutableStateOf(true) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(me.id) {
         runCatching { c.api { it.profile(me.id, null) } }.getOrNull()?.optJSONObject("user_profile")?.let { p ->
             pronouns = p.optString("pronouns")
             bio = p.optString("bio")
         }
+        runCatching { c.api { it.meFull() } }.getOrNull()?.let { u ->
+            bannerHash = u.optString("banner").takeIf { it.isNotBlank() && it != "null" }
+            accent = if (u.isNull("accent_color")) null else u.optInt("accent_color")
+            nitro = u.optInt("premium_type", 0) > 0
+        }
         loaded = true
+    }
+    picking?.let { which ->
+        MediaPickerSheet(
+            onDismiss = { picking = null },
+            onPicked = pick@{ picked ->
+                picking = null
+                val item = picked.firstOrNull() ?: return@pick
+                reading = true
+                scope.launch {
+                    val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (which == "avatar") imageDataUri(context, item.uri, item.mime, 512, 512)
+                        else imageDataUri(context, item.uri, item.mime, 1200, 480)
+                    }
+                    reading = false
+                    if (data == null) c.notice = "Couldn't read that picture."
+                    else if (which == "avatar") { avatar = data; avatarShown = item.uri }
+                    else { banner = data; bannerShown = item.uri }
+                }
+            },
+            max = 1,
+            imagesOnly = true,
+            title = if (which == "avatar") "Pick an avatar" else "Pick a banner",
+        )
     }
     ModalBottomSheet(
         onDismissRequest = { if (!saving) onClose() },
@@ -262,6 +308,50 @@ fun EditProfileSheet(c: DiscordClient, onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Edit profile", style = MaterialTheme.typography.titleLarge)
+            // Banner with the avatar over its bottom edge, like a profile.
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(156.dp)) {
+                val bannerModel: Any? = when {
+                    banner == "" -> null
+                    bannerShown != null -> bannerShown
+                    else -> bannerHash?.let { "https://cdn.discordapp.com/banners/${me.id}/$it.${if (it.startsWith("a_")) "gif" else "png"}?size=600" }
+                }
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(20.dp))
+                        .background(accent?.let { androidx.compose.ui.graphics.Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(enabled = !saving) { picking = "banner" },
+                ) {
+                    if (bannerModel != null) coil.compose.AsyncImage(
+                        model = bannerModel, contentDescription = "Banner",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                val avatarModel: Any = when {
+                    avatar == "" -> io.github.idea90.cordial.data.Cdn.avatar(me.copy(avatar = null), 256)
+                    avatarShown != null -> avatarShown!!
+                    else -> io.github.idea90.cordial.data.Cdn.avatar(me, 256)
+                }
+                androidx.compose.foundation.layout.Box(
+                    Modifier.align(Alignment.BottomStart).padding(start = 16.dp).size(88.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(5.dp).clip(CircleShape)
+                        .clickable(enabled = !saving) { picking = "avatar" },
+                ) {
+                    coil.compose.AsyncImage(
+                        model = avatarModel, contentDescription = "Avatar",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (reading) androidx.compose.material3.CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp))
+            }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = { picking = "avatar" }, enabled = !saving) { Text("Change avatar") }
+                if (me.avatar != null && avatar != "") TextButton(onClick = { avatar = ""; avatarShown = null }, enabled = !saving) { Text("Remove avatar") }
+                androidx.compose.material3.OutlinedButton(onClick = { picking = "banner" }, enabled = !saving) { Text("Change banner") }
+                if ((bannerHash != null || bannerShown != null) && banner != "") TextButton(onClick = { banner = ""; bannerShown = null }, enabled = !saving) { Text("Remove banner") }
+            }
+            if (!nitro && banner != null && banner != "") Text(
+                "Discord only takes profile banners (and animated avatars) from Nitro members.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(32) },
                 label = { Text("Display name") }, placeholder = { Text(me.username) },
@@ -283,7 +373,7 @@ fun EditProfileSheet(c: DiscordClient, onClose: () -> Unit) {
                     enabled = loaded && !saving,
                     onClick = {
                         saving = true
-                        c.saveProfile(name, bio, pronouns, failed = { saving = false }) { onClose() }
+                        c.saveProfile(name, bio, pronouns, avatar, banner, failed = { saving = false }) { onClose() }
                     },
                     modifier = Modifier.padding(start = 8.dp),
                 ) { Text(if (saving) "Saving…" else "Save") }

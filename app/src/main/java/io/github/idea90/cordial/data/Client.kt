@@ -1102,12 +1102,80 @@ class DiscordClient(context: Context, val userAgent: String) {
         it.setNickname(guildId, nick.trim())
     }
 
-    fun saveProfile(displayName: String, bio: String, pronouns: String, failed: () -> Unit, done: () -> Unit) = chatAction("Couldn't save your profile", done = {
+    /**
+     * Saves your profile. [avatar] and [banner] are image data URIs, "" to remove, or null to keep.
+     */
+    fun saveProfile(
+        displayName: String, bio: String, pronouns: String, avatar: String? = null, banner: String? = null,
+        failed: () -> Unit, done: () -> Unit,
+    ) = chatAction("Couldn't save your profile", done = {
         notice = "Profile saved."
         done()
     }, failed = failed) { r ->
-        if (displayName.trim() != (me?.globalName ?: "")) me = Parse.user(r.setDisplayName(displayName.trim())).also { users[it.id] = it }
+        val body = JSONObject()
+        if (displayName.trim() != (me?.globalName ?: "")) body.put("global_name", displayName.trim().ifBlank { JSONObject.NULL })
+        avatar?.let { body.put("avatar", it.ifEmpty { JSONObject.NULL }) }
+        banner?.let { body.put("banner", it.ifEmpty { JSONObject.NULL }) }
+        if (body.length() > 0) {
+            me = Parse.user(r.editMe(body)).also { users[it.id] = it }
+            saveAccount()
+        }
         r.setProfile(bio.trim(), pronouns.trim())
+    }
+
+    // ---- Account: confirming it's you, username, email, password ----
+
+    /** Discord asked to confirm it's you before [retry]: a 2FA code, a backup code or your password. */
+    class MfaAsk(val ticket: String, val methods: List<String>, val retry: () -> Unit, val cancel: () -> Unit)
+
+    var mfaAsk by mutableStateOf<MfaAsk?>(null)
+
+    /**
+     * Like [chatAction], for changes Discord guards with 2FA or a password: when it asks, [mfaAsk] is set,
+     * and the change is tried again once [finishMfa] succeeds. [failed] gets Discord's reason.
+     */
+    fun sudoAction(what: String, done: () -> Unit = {}, failed: (String) -> Unit = {}, block: suspend (Rest) -> Unit) {
+        val r = rest ?: return failed("Not signed in")
+        scope.launch {
+            try {
+                block(r)
+                done()
+            } catch (e: Exception) {
+                val ask = (e as? HttpException)?.mfa
+                if (ask != null && ask.second.any { it in MFA_KINDS }) {
+                    mfaAsk = MfaAsk(ask.first, ask.second.filter { it in MFA_KINDS }, retry = { sudoAction(what, done, failed, block) }, cancel = { failed("") })
+                } else {
+                    failed(errorText(e, what))
+                }
+            }
+        }
+    }
+
+    fun finishMfa(ask: MfaAsk, type: String, code: String, onError: (String) -> Unit) {
+        val r = rest ?: return
+        scope.launch {
+            try {
+                r.mfaFinish(ask.ticket, type, code.trim().replace(" ", ""))
+                mfaAsk = null
+                ask.retry()
+            } catch (e: Exception) {
+                onError(errorText(e, if (type == "password") "Wrong password" else "That code didn't work"))
+            }
+        }
+    }
+
+    fun cancelMfa() {
+        mfaAsk?.cancel?.invoke()
+        mfaAsk = null
+    }
+
+    /** After a username or email change: keep the new user. */
+    fun meChanged(o: JSONObject) {
+        me = Parse.user(o).also { users[it.id] = it }
+        o.optString("email").ifBlank { null }?.let { meEmail = it }
+        saveAccount()
+        // A password change ends every old sign-in, this one too; the answer carries the new one.
+        o.optString("token").ifBlank { null }?.let { t -> if (t != token) signIn(t) }
     }
 
     fun addFriend(username: String, done: (Boolean) -> Unit) {
@@ -1189,6 +1257,8 @@ class DiscordClient(context: Context, val userAgent: String) {
             list.add(insertAt, m)
         }
     }
+
+    private val MFA_KINDS = setOf("totp", "backup", "password", "sms")
 
     fun errorText(e: Exception, what: String): String = when (e) {
         is HttpException -> when (e.code) {

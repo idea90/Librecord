@@ -772,10 +772,13 @@ fun SettingsScreen(c: DiscordClient) {
             item { SectionLabel("Account") }
             item {
                 val me = c.me
-                SettingRow(me?.let { "Signed in as ${it.displayName}" } ?: "Account", c.meEmail ?: me?.let { "@" + it.username }) {
-                    me?.let { nav.openProfile(it.id, null) }
+                SettingRow(me?.let { "Signed in as ${it.displayName}" } ?: "Account", "Username, email, password and profile.") {
+                    nav.push("account")
                 }
             }
+            item { SettingRow("Privacy & safety", "Who can DM you or add you, spam and sensitive media filters.") { nav.push("privacy") } }
+            item { SettingRow("Devices", "Everywhere you're signed in.") { nav.push("devices") } }
+            item { SettingRow("Connections", "Spotify, Steam, GitHub and more on your profile.") { nav.push("connections") } }
             item {
                 Text(
                     "Librecord ${appVersion(context)} · not made by Discord",
