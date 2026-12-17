@@ -347,9 +347,9 @@ private fun ThreadChip(t: io.github.idea90.cordial.data.Channel, onClick: () -> 
 
 /** With Hide media on, blurs a picture until it's tapped. */
 @Composable
-private fun MediaVeil(c: DiscordClient, key: String, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+private fun MediaVeil(c: DiscordClient, key: String, modifier: Modifier, spoiler: Boolean = false, content: @Composable (Modifier) -> Unit) {
     var shown by remember(key) { mutableStateOf(false) }
-    if (!c.prefs.hideMedia || shown) {
+    if ((!c.prefs.hideMedia && !spoiler) || shown) {
         Box(modifier) { content(Modifier) }
         return
     }
@@ -363,8 +363,9 @@ private fun MediaVeil(c: DiscordClient, key: String, modifier: Modifier, content
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                "Tap to show",
+                if (spoiler) "SPOILER" else "Tap to show",
                 style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (spoiler) FontWeight.Bold else null,
                 color = Color.White,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f))
                     .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -642,18 +643,21 @@ private fun AttachmentView(
 c: DiscordClient, a: Attachment, voice: Boolean, onOpenImage: (String) -> Unit) {
     val uri = LocalUriHandler.current
     val ratioOf = { w: Int?, h: Int? -> if (w != null && h != null && h > 0) (w.toFloat() / h).coerceIn(0.5f, 2.5f) else 1.5f }
+    val spoiler = a.filename.startsWith("SPOILER_")
     if (a.isVideo && a.url.isNotEmpty()) {
-        VideoPlayer(
-            url = a.url,
-            poster = (a.proxyUrl ?: a.url).let { if ("?" in it) "$it&format=jpeg" else "$it?format=jpeg" },
-            ratio = ratioOf(a.width, a.height),
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        val poster = (a.proxyUrl ?: a.url).let { if ("?" in it) "$it&format=jpeg" else "$it?format=jpeg" }
+        if (spoiler) {
+            MediaVeil(c, a.url, Modifier.padding(top = 6.dp), spoiler = true) { veil ->
+                VideoPlayer(url = a.url, poster = poster, ratio = ratioOf(a.width, a.height), modifier = veil)
+            }
+        } else {
+            VideoPlayer(url = a.url, poster = poster, ratio = ratioOf(a.width, a.height), modifier = Modifier.padding(top = 6.dp))
+        }
     } else if ((a.isAudio || voice) && a.url.isNotEmpty()) {
         AudioPlayer(a.url, a.filename, a.durationSecs, if (voice) a.waveform ?: "" else a.waveform)
     } else if (a.isImage && a.url.isNotEmpty()) {
         val ratio = ratioOf(a.width, a.height)
-        MediaVeil(c, a.url, Modifier.padding(top = 6.dp)) { veil ->
+        MediaVeil(c, a.url, Modifier.padding(top = 6.dp), spoiler = spoiler) { veil ->
         val small = c.prefs.savingData()
         AsyncImage(
             model = if (small && a.proxyUrl != null && a.width != null && a.height != null && a.width > 480) {

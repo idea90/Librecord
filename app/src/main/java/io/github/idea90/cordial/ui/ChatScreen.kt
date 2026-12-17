@@ -602,6 +602,13 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onRemoveUpload = { uploads.remove(it) },
+                    onToggleSpoiler = { u ->
+                        val i = uploads.indexOf(u)
+                        if (i >= 0) {
+                            val name = if (u.name.startsWith("SPOILER_")) u.name.removePrefix("SPOILER_") else "SPOILER_" + u.name
+                            uploads[i] = Upload(name, u.mime, u.bytes)
+                        }
+                    },
                     onSend = { silentSend ->
                         val e = editing
                         var raw = text.trim()
@@ -839,6 +846,7 @@ private fun Composer(
     onEmoji: () -> Unit,
     onMic: () -> Unit,
     onRemoveUpload: (Upload) -> Unit,
+    onToggleSpoiler: (Upload) -> Unit,
     onSend: (silent: Boolean) -> Unit,
 ) {
     var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -909,9 +917,22 @@ private fun Composer(
                     items(uploads) { u ->
                         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(10.dp)) {
                             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column {
-                                    Text(u.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                                    Text(Format.size(u.bytes.size.toLong()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val spoiler = u.name.startsWith("SPOILER_")
+                                Column(Modifier.widthIn(max = 160.dp)) {
+                                    Text(u.name.removePrefix("SPOILER_"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        (if (spoiler) "Spoiler · " else "") + Format.size(u.bytes.size.toLong()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (spoiler) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = { onToggleSpoiler(u) }) {
+                                    Icon(
+                                        if (spoiler) Icons2.EyeOff else Icons2.Eye,
+                                        contentDescription = if (spoiler) "Don't mark as spoiler" else "Mark as spoiler",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (spoiler) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 IconButton(onClick = { onRemoveUpload(u) }) {
                                     Icon(Icons.Filled.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
