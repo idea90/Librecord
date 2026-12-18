@@ -10,10 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.util.Base64
-import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -61,52 +59,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.io.File
-
-/** A video that plays inside the chat. Nothing loads until it's tapped, unless [autoLoop] (for GIFs). */
-@OptIn(UnstableApi::class)
-@Composable
-fun VideoPlayer(url: String, poster: String?, ratio: Float, autoLoop: Boolean = false, modifier: Modifier = Modifier) {
-    var started by remember(url) { mutableStateOf(autoLoop) }
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(ratio.coerceIn(0.5f, 2.5f))
-            .clip(shape).background(Color.Black),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!started) {
-            if (poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(Color(0x99000000)).clickable { started = true },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(32.dp)) }
-        } else {
-            val context = LocalContext.current
-            val player = remember(url) {
-                ExoPlayer.Builder(context).build().apply {
-                    setMediaItem(MediaItem.fromUri(url))
-                    if (autoLoop) { repeatMode = Player.REPEAT_MODE_ALL; volume = 0f }
-                    playWhenReady = true
-                    prepare()
-                }
-            }
-            DisposableEffect(player) { onDispose { player.release() } }
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        this.player = player
-                        useController = !autoLoop
-                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
 
 /** Decodes Discord's base64 waveform (one byte per sample, 0..255). */
 fun decodeWaveform(b64: String?): List<Float> {
