@@ -656,7 +656,7 @@ private val connectionNames = linkedMapOf(
     "paypal" to "PayPal", "facebook" to "Facebook",
 )
 
-private fun connectionName(type: String) = connectionNames[type] ?: type.replaceFirstChar { it.uppercase() }
+internal fun connectionName(type: String) = connectionNames[type] ?: type.replaceFirstChar { it.uppercase() }
 
 /** Services whose activity can show as your status. */
 private val activityTypes = setOf("spotify", "xbox", "playstation", "twitch", "youtube", "crunchyroll", "steam", "battlenet", "riotgames", "leagueoflegends", "epicgames")

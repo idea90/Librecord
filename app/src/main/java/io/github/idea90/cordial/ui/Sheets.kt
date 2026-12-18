@@ -481,12 +481,14 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var data by remember(userId) { mutableStateOf<ProfileData?>(null) }
+    var extras by remember(userId) { mutableStateOf<ProfileExtras?>(null) }
     var failed by remember(userId) { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     LaunchedEffect(userId, guildId) {
         try {
             val o = c.api { it.profile(userId, guildId) }
+            extras = runCatching { profileExtras(o, userId) }.getOrNull()
             val u = o.optJSONObject("user") ?: JSONObject()
             val up = o.optJSONObject("user_profile")
             val gmp = o.optJSONObject("guild_member_profile")
@@ -535,6 +537,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             c.customStatus[userId]?.let { Text(it, modifier = Modifier.padding(top = 6.dp)) }
+            extras?.badges?.takeIf { it.isNotEmpty() }?.let { Spacer(Modifier.height(8.dp)); BadgeRow(it) }
             Spacer(Modifier.height(12.dp))
             val rel = c.relationships.firstOrNull { it.id == userId }
             val isMe = userId == c.me?.id
@@ -570,6 +573,16 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                         }
                     }
                 }
+            }
+            extras?.connections?.takeIf { it.isNotEmpty() }?.let { list ->
+                SheetLabelInline("Connections")
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column { ConnectionRows(list) }
+                }
+            }
+            memberSince(userId)?.let {
+                SheetLabelInline("Member since")
+                Text(it)
             }
             val mutual = d?.mutual.orEmpty().mapNotNull { (id, _) -> c.guild(id) }
             if (mutual.isNotEmpty()) {

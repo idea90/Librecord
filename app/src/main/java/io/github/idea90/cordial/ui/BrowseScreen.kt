@@ -125,7 +125,7 @@ fun BrowseScreen(c: DiscordClient) {
                     }
                 }
             }
-            ProfileBar(c, nav, onAccount = { accountSheet = true })
+            ProfileBar(c, nav, onAccount = { nav.push("me") })
         }
     }
     guildMenu?.let { id -> GuildMenuSheet(c, id) { guildMenu = null } }
