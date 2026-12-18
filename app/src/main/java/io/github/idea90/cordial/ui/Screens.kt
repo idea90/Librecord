@@ -2,6 +2,10 @@
 
 package io.github.idea90.cordial.ui
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.draw.alpha
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -685,123 +689,278 @@ fun SettingsScreen(c: DiscordClient) {
     val p = c.prefs
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Settings", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item { SectionLabel("Notifications") }
-            item {
-                SwitchRow("Notifications", "Keeps a quiet connection open so messages arrive without Google services.", p.notifications) {
-                    p.setNotifications(it)
-                }
-            }
-            item { SwitchRow("Sound", "Play a sound for new messages.", p.notifySound, enabled = p.notifications) { p.setNotifySound(it) } }
-            item {
-                var editing by remember { mutableStateOf(false) }
-                SettingRow(
-                    "Alert words",
-                    if (p.keywords.isEmpty()) "Get notified when someone says a word you pick, in any server you don't mute."
-                    else p.keywords.joinToString(", "),
-                ) { editing = true }
-                if (editing) KeywordsDialog(p.keywords, onSave = { p.setKeywords(it); editing = false }, onClose = { editing = false })
-            }
-            item {
-                SwitchRow(
-                    "Quiet hours",
-                    "Notifications still come, but without sound, from ${minutesLabel(p, p.quietFrom)} to ${minutesLabel(p, p.quietTo)}.",
-                    p.quietHours, enabled = p.notifications,
-                ) { p.setQuietHours(it) }
-            }
-            if (p.quietHours && p.notifications) {
-                item { SettingRow("Quiet from", minutesLabel(p, p.quietFrom)) { pickTime(context, p, p.quietFrom) { p.setQuietHours(true, from = it) } } }
-                item { SettingRow("Quiet until", minutesLabel(p, p.quietTo)) { pickTime(context, p, p.quietTo) { p.setQuietHours(true, to = it) } } }
-            }
-            item {
-                // Read again each time you come back from Android's settings, so the line stays true.
-                var resumes by remember { mutableIntStateOf(0) }
-                androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes++ }
-                val pm = context.getSystemService(PowerManager::class.java)
-                val free = remember(resumes) { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }
-                SettingRow(
-                    "Battery",
-                    if (free) "Librecord can run in the background. Good." else "Android may stop Librecord in the background. Tap to allow it.",
-                ) {
-                    runCatching {
-                        context.startActivity(
-                            if (free) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
-                        )
-                    }
-                }
-            }
-            item { SectionLabel("Privacy") }
-            item {
-                var setting by remember { mutableStateOf(false) }
-                SettingRow(
-                    if (p.hasLock) "Change PIN" else "App lock",
-                    if (p.hasLock) "Librecord asks for your PIN when you open it." else "Ask for a PIN when you open Librecord.",
-                ) { setting = true }
-                if (setting) SetPinDialog(onSave = { p.setPin(it); setting = false; c.notice = "App lock is on." }, onClose = { setting = false })
-            }
-            if (p.hasLock) {
-                item {
-                    val bioOk = remember { canUseBiometric(context) }
-                    SwitchRow(
-                        "Unlock with fingerprint",
-                        if (bioOk) "Use your fingerprint or face instead of the PIN." else "Set up a fingerprint in Android's settings first.",
-                        p.lockBiometric, enabled = bioOk,
-                    ) { p.setLockBiometric(it) }
-                }
-                item {
-                    val opts = listOf(0 to "Right away", 60 to "After 1 minute", 300 to "After 5 minutes", 1800 to "After 30 minutes")
-                    val i = opts.indexOfFirst { it.first == p.lockDelay }.coerceAtLeast(0)
-                    SettingRow("Lock again", opts[i].second + " in the background. Tap to change.") {
-                        p.setLockDelay(opts[(i + 1) % opts.size].first)
-                    }
-                }
-                item { SettingRow("Turn off app lock", null) { p.setPin(null) } }
-            }
-            item { SwitchRow("Hide media", "Pictures and GIFs stay blurred until you tap them.", p.hideMedia) { p.setHideMedia(it) } }
-            item { SectionLabel("Look") }
-            item {
-                SettingRow("Appearance", "Theme, accent color, font, message layout, shapes and more.") { nav.push("appearance") }
-            }
-            item { SectionLabel("Chat") }
-            item { SwitchRow("Show link previews", "Embeds, YouTube videos and link cards.", p.showEmbeds) { p.setShowEmbeds(it) } }
-            item {
-                val opts = listOf("off" to "Off", "mobile" to "On mobile data", "always" to "Always")
-                val i = opts.indexOfFirst { it.first == p.dataSaver }.coerceAtLeast(0)
-                SettingRow("Data saver: " + opts[i].second, "Smaller pictures and no auto-playing GIFs. Tap to change.") {
-                    p.setDataSaver(opts[(i + 1) % opts.size].first)
-                }
-            }
-            item {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                SwitchRow("Play GIFs", "GIFs, animated emoji and stickers play on their own.", p.autoplayGifs) {
-                    p.setAutoplayGifs(it)
-                    // Pictures already loaded keep moving (or not) until they're loaded again.
-                    coil.Coil.imageLoader(ctx).memoryCache?.clear()
-                }
-            }
-            item { SwitchRow("Show that I'm typing", "Others see \"typing…\" while you write.", p.sendTyping) { p.setSendTyping(it) } }
-            item { SwitchRow("Hide 18+ channels", "Leaves age-restricted channels out of the list.", p.hideNsfw) { p.setHideNsfw(it) } }
-            item { SectionLabel("Account") }
-            item {
-                val me = c.me
-                SettingRow(me?.let { "Signed in as ${it.displayName}" } ?: "Account", "Username, email, password and profile.") {
-                    nav.push("account")
-                }
-            }
-            item { SettingRow("Privacy & safety", "Who can DM you or add you, spam and sensitive media filters.") { nav.push("privacy") } }
-            item { SettingRow("Devices", "Everywhere you're signed in.") { nav.push("devices") } }
-            item { SettingRow("Connections", "Spotify, Steam, GitHub and more on your profile.") { nav.push("connections") } }
-            item {
-                Text(
-                    "Librecord ${appVersion(context)} · not made by Discord",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp)) {
+            IconButton(onClick = { nav.back() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
         }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item {
+                Text(
+                    "Settings",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 16.dp),
+                )
+            }
+            item {
+                val me = c.me
+                Surface(
+                    onClick = { nav.push("me") },
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (me != null) AvatarWithStatus(me, p.status, 60.dp)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text(
+                                me?.displayName ?: "You",
+                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                me?.let { "@" + it.username } ?: "",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "View and edit your profile",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+
+            item {
+                SettingsGroup("Account") {
+                    NiceRow(Icons2.Person, "Account", "Username, email, password and two-factor.", SetTone.Primary) { nav.push("account") }
+                    NiceRow(Icons2.Shield, "Privacy & safety", "Who can DM you or add you, and content filters.", SetTone.Primary) { nav.push("privacy") }
+                    NiceRow(Icons2.Phone, "Devices", "Everywhere you're signed in.", SetTone.Primary) { nav.push("devices") }
+                    NiceRow(Icons2.Link, "Connections", "Spotify, Steam, GitHub and more on your profile.", SetTone.Primary) { nav.push("connections") }
+                }
+            }
+
+            item {
+                SettingsGroup("Notifications") {
+                    NiceSwitch(Icons2.Bell, "Notifications", "A quiet connection stays open, so messages arrive without Google services.", p.notifications, SetTone.Secondary) {
+                        p.setNotifications(it)
+                    }
+                    NiceSwitch(Icons2.Volume, "Sound", "Play a sound for new messages.", p.notifySound, SetTone.Secondary, enabled = p.notifications) { p.setNotifySound(it) }
+                    var editing by remember { mutableStateOf(false) }
+                    NiceRow(
+                        Icons2.At, "Alert words",
+                        if (p.keywords.isEmpty()) "Get notified when someone says a word you pick." else p.keywords.joinToString(", "),
+                        SetTone.Secondary,
+                    ) { editing = true }
+                    if (editing) KeywordsDialog(p.keywords, onSave = { p.setKeywords(it); editing = false }, onClose = { editing = false })
+                    NiceSwitch(
+                        Icons2.Alarm, "Quiet hours",
+                        "No sound from ${minutesLabel(p, p.quietFrom)} to ${minutesLabel(p, p.quietTo)}.",
+                        p.quietHours, SetTone.Secondary, enabled = p.notifications,
+                    ) { p.setQuietHours(it) }
+                    if (p.quietHours && p.notifications) {
+                        NiceRow(Icons2.Alarm, "Quiet from", null, SetTone.Secondary, value = minutesLabel(p, p.quietFrom)) {
+                            pickTime(context, p, p.quietFrom) { p.setQuietHours(true, from = it) }
+                        }
+                        NiceRow(Icons2.Alarm, "Quiet until", null, SetTone.Secondary, value = minutesLabel(p, p.quietTo)) {
+                            pickTime(context, p, p.quietTo) { p.setQuietHours(true, to = it) }
+                        }
+                    }
+                    // Read again each time you come back from Android's settings, so the line stays true.
+                    var resumes by remember { mutableIntStateOf(0) }
+                    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumes++ }
+                    val pm = context.getSystemService(PowerManager::class.java)
+                    val free = remember(resumes) { pm?.isIgnoringBatteryOptimizations(context.packageName) == true }
+                    NiceRow(
+                        Icons2.Battery, "Battery",
+                        if (free) "Librecord can run in the background. Good." else "Android may stop Librecord in the background. Tap to allow it.",
+                        if (free) SetTone.Secondary else SetTone.Error,
+                    ) {
+                        runCatching {
+                            context.startActivity(
+                                if (free) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingsGroup("Look and feel") {
+                    NiceRow(Icons2.Palette, "Appearance", "Theme, accent colour, font, layout and shapes.", SetTone.Tertiary) { nav.push("appearance") }
+                    NiceSwitch(Icons2.Link, "Link previews", "Embeds, YouTube videos and link cards.", p.showEmbeds, SetTone.Tertiary) { p.setShowEmbeds(it) }
+                    NiceSwitch(Icons2.Gif, "Play GIFs", "GIFs, animated emoji and stickers play on their own.", p.autoplayGifs, SetTone.Tertiary) {
+                        p.setAutoplayGifs(it)
+                        // Pictures already loaded keep moving (or not) until they're loaded again.
+                        coil.Coil.imageLoader(context).memoryCache?.clear()
+                    }
+                    NiceChoice(
+                        Icons2.Download, "Data saver", "Smaller pictures and no auto-playing GIFs.", SetTone.Tertiary,
+                        listOf("off" to "Off", "mobile" to "On mobile data", "always" to "Always"), p.dataSaver,
+                    ) { p.setDataSaver(it) }
+                }
+            }
+
+            item {
+                SettingsGroup("Chat") {
+                    NiceSwitch(Icons2.Edit, "Show that I'm typing", "Others see \"typing…\" while you write.", p.sendTyping, SetTone.Primary) { p.setSendTyping(it) }
+                    NiceSwitch(Icons2.EyeOff, "Hide media", "Pictures and GIFs stay blurred until you tap them.", p.hideMedia, SetTone.Primary) { p.setHideMedia(it) }
+                    NiceSwitch(Icons2.Shield, "Hide 18+ channels", "Leaves age-restricted channels out of the list.", p.hideNsfw, SetTone.Primary) { p.setHideNsfw(it) }
+                }
+            }
+
+            item {
+                SettingsGroup("Security") {
+                    var setting by remember { mutableStateOf(false) }
+                    NiceRow(
+                        Icons2.Lock,
+                        if (p.hasLock) "Change PIN" else "App lock",
+                        if (p.hasLock) "Librecord asks for your PIN when you open it." else "Ask for a PIN when you open Librecord.",
+                        SetTone.Secondary,
+                    ) { setting = true }
+                    if (setting) SetPinDialog(onSave = { p.setPin(it); setting = false; c.notice = "App lock is on." }, onClose = { setting = false })
+                    if (p.hasLock) {
+                        val bioOk = remember { canUseBiometric(context) }
+                        NiceSwitch(
+                            Icons2.Key, "Unlock with fingerprint",
+                            if (bioOk) "Use your fingerprint or face instead of the PIN." else "Set up a fingerprint in Android's settings first.",
+                            p.lockBiometric, SetTone.Secondary, enabled = bioOk,
+                        ) { p.setLockBiometric(it) }
+                        NiceChoice(
+                            Icons2.Alarm, "Lock again", "After Librecord has been in the background.", SetTone.Secondary,
+                            listOf(0 to "Right away", 60 to "After 1 minute", 300 to "After 5 minutes", 1800 to "After 30 minutes"), p.lockDelay,
+                        ) { p.setLockDelay(it) }
+                        NiceRow(Icons2.Lock, "Turn off app lock", null, SetTone.Error) { p.setPin(null) }
+                    }
+                }
+            }
+
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Librecord", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Version ${appVersion(context)} · not made by Discord",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class SetTone { Primary, Secondary, Tertiary, Error }
+
+@Composable
+private fun toneColors(t: SetTone): Pair<Color, Color> {
+    val s = MaterialTheme.colorScheme
+    return when (t) {
+        SetTone.Primary -> s.primaryContainer to s.onPrimaryContainer
+        SetTone.Secondary -> s.secondaryContainer to s.onSecondaryContainer
+        SetTone.Tertiary -> s.tertiaryContainer to s.onTertiaryContainer
+        SetTone.Error -> s.errorContainer to s.onErrorContainer
+    }
+}
+
+/** A titled block of rows with round outer corners and thin gaps between rows. */
+@Composable
+private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 12.dp, top = 24.dp, bottom = 8.dp),
+        )
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    }
+}
+
+@Composable
+private fun NiceRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    sub: String?,
+    tone: SetTone,
+    enabled: Boolean = true,
+    value: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val (bg, fg) = toneColors(tone)
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .then(if (enabled) Modifier else Modifier.alpha(0.5f)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            sub?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        when {
+            trailing != null -> trailing()
+            value != null -> Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            else -> Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NiceSwitch(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    sub: String?,
+    checked: Boolean,
+    tone: SetTone,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    NiceRow(icon, title, sub, tone, enabled = enabled, trailing = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) }) {
+        onChange(!checked)
+    }
+}
+
+/** A row showing the current choice; tapping it lists them all. */
+@Composable
+private fun <T> NiceChoice(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    sub: String?,
+    tone: SetTone,
+    options: List<Pair<T, String>>,
+    current: T,
+    onPick: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == current }?.second ?: options.first().second
+    NiceRow(icon, title, sub, tone, value = label) { open = true }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                Column {
+                    for ((v, name) in options) RadioRow(name, v == current) { onPick(v); open = false }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        )
     }
 }
 
