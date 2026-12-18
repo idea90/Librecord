@@ -2,6 +2,8 @@
 
 package io.github.idea90.cordial.ui
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,9 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +70,13 @@ internal class ProfileExtras(
     val badges: List<Pair<String, String>>,
     /** type, name, account id, verified. */
     val connections: List<Connection>,
+    /** Profile theme: two colours, when set. */
+    val theme: List<Int> = emptyList(),
+    /** Avatar decoration picture. */
+    val decoration: String? = null,
+    /** Server tag shown next to the name, and its badge. */
+    val tag: String? = null,
+    val tagBadge: String? = null,
 )
 
 internal class Connection(val type: String, val name: String, val id: String, val verified: Boolean)
@@ -101,8 +108,43 @@ internal fun profileExtras(o: JSONObject, userId: String): ProfileExtras {
         pronouns = text(up, "pronouns"),
         badges = badges,
         connections = connections,
+        theme = up?.optJSONArray("theme_colors")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty(),
+        decoration = u.optJSONObject("avatar_decoration_data")?.let { text(it, "asset") }
+            ?.let { "https://cdn.discordapp.com/avatar-decoration-presets/$it.png?size=240&passthrough=true" },
+        tag = u.optJSONObject("primary_guild")?.takeIf { it.optBoolean("identity_enabled", true) }?.let { text(it, "tag") },
+        tagBadge = u.optJSONObject("primary_guild")?.let { g ->
+            val gid = text(g, "identity_guild_id")
+            val badge = text(g, "badge")
+            if (gid != null && badge != null) "https://cdn.discordapp.com/guild-tag-badges/$gid/$badge.png?size=32" else null
+        },
     )
 }
+
+/** A service's own colour, for its connection tile. */
+internal fun connectionColor(type: String): Color = Color(
+    when (type) {
+        "github" -> 0xFF24292F
+        "spotify" -> 0xFF1DB954
+        "steam" -> 0xFF1B2838
+        "reddit" -> 0xFFFF4500
+        "twitch" -> 0xFF9146FF
+        "youtube" -> 0xFFFF0033
+        "twitter", "tiktok" -> 0xFF111111
+        "xbox" -> 0xFF107C10
+        "playstation" -> 0xFF003791
+        "bluesky" -> 0xFF1185FE
+        "battlenet" -> 0xFF148EFF
+        "epicgames" -> 0xFF2A2A2A
+        "riotgames", "leagueoflegends" -> 0xFFD13639
+        "roblox" -> 0xFF393B3D
+        "crunchyroll" -> 0xFFF47521
+        "soundcloud" -> 0xFFFF5500
+        "facebook" -> 0xFF1877F2
+        "paypal" -> 0xFF003087
+        "ebay" -> 0xFFE53238
+        else -> 0xFF5865F2
+    }
+)
 
 /** Where a connected account lives on the web, when there's a page for it. */
 internal fun connectionUrl(c: Connection): String? = when (c.type) {
@@ -121,6 +163,9 @@ internal fun connectionUrl(c: Connection): String? = when (c.type) {
     "facebook" -> "https://www.facebook.com/${c.id}"
     else -> null
 }
+
+internal fun joinYear(id: String): String =
+    id.toLongOrNull()?.let { java.time.Instant.ofEpochMilli((it shr 22) + 1420070400000L).atZone(java.time.ZoneId.systemDefault()).year.toString() } ?: ""
 
 /** Discord's own sign-up date, from the time inside an id. */
 internal fun memberSince(id: String): String? {
@@ -160,14 +205,10 @@ internal fun ConnectionRows(list: List<Connection>) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(connectionColor(conn.type)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    connectionName(conn.type).take(1),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                Text(connectionName(conn.type).take(1), fontWeight = FontWeight.Black, color = Color.White)
             }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,15 +223,15 @@ internal fun ConnectionRows(list: List<Connection>) {
 }
 
 @Composable
-private fun ProfileCard(title: String? = null, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+private fun ProfileCard(color: Color, title: String? = null, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        color = color,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
     ) {
-        Column(Modifier.padding(vertical = 4.dp)) {
+        Column(Modifier.padding(vertical = 6.dp)) {
             if (title != null) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     action?.invoke()
                 }
@@ -205,6 +246,7 @@ private fun ProfileCard(title: String? = null, action: (@Composable () -> Unit)?
 fun MyProfileScreen(c: DiscordClient) {
     val nav = LocalNav.current
     val me = c.me ?: run { CenterNote("Signing in…", loading = true); return }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var extras by remember { mutableStateOf<ProfileExtras?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
@@ -212,7 +254,7 @@ fun MyProfileScreen(c: DiscordClient) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(me.id, me.avatar, reload) {
         try {
-            extras = profileExtras(c.api { it.profile(me.id, null) }, me.id)
+            extras = profileExtras(c.api { it.profile(me.id, null, mutual = false) }, me.id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -221,128 +263,187 @@ fun MyProfileScreen(c: DiscordClient) {
     }
     if (editing) EditProfileSheet(c) { editing = false; reload++ }
     if (account) AccountSheet(c) { account = false }
+
     val scheme = MaterialTheme.colorScheme
     val x = extras
     val status = c.prefs.status
-    Box(Modifier.fillMaxSize().background(scheme.surface)) {
+    fun rgb(v: Int) = Color(0xFF000000 or (v.toLong() and 0xFFFFFF))
+    // The page takes its colour from your profile theme, else your banner colour, else the app's accent.
+    val tint = x?.theme?.firstOrNull()?.let(::rgb) ?: x?.accent?.let(::rgb) ?: scheme.primary
+    val tint2 = x?.theme?.getOrNull(1)?.let(::rgb) ?: tint
+    val bg = lerp(scheme.surface, tint, if (x?.theme?.isNotEmpty() == true) 0.28f else 0.12f)
+    val card = lerp(bg, scheme.onSurface, 0.07f)
+    val avatarSize = 96.dp
+    val bannerHeight = 176.dp
+
+    Box(Modifier.fillMaxSize().background(bg)) {
+        // A soft glow of the second theme colour behind the lower half.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to tint2.copy(alpha = 0.16f))))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            // Banner, with the avatar hanging off its bottom edge.
             Box(Modifier.fillMaxWidth()) {
-                val accent = x?.accent?.let { Color(0xFF000000 or (it.toLong() and 0xFFFFFF)) }
+                // Banner, fading into the page.
                 Box(
-                    Modifier.fillMaxWidth().height(190.dp).background(
-                        if (accent != null) Brush.verticalGradient(listOf(accent, accent))
-                        else Brush.verticalGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer))
-                    ),
+                    Modifier.fillMaxWidth().height(bannerHeight)
+                        .background(Brush.linearGradient(listOf(tint, tint2.copy(alpha = 0.85f), lerp(tint, Color.Black, 0.3f)))),
                 ) {
                     x?.banner?.let { AsyncImage(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-                        RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to bg.copy(alpha = 0.9f))))
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        GlassButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { nav.back() }
                         Spacer(Modifier.weight(1f))
-                        RoundIcon(Icons.Filled.Settings, "Settings") { nav.push("settings") }
+                        GlassButton(Icons.Filled.Settings, "Settings") { nav.push("settings") }
                     }
                 }
-                Row(Modifier.padding(start = 16.dp, top = 140.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(104.dp).clip(CircleShape).background(scheme.surface).padding(6.dp)) {
-                        AvatarWithStatus(me, status, 92.dp)
-                    }
-                    // Status bubble, like a thought next to the avatar.
-                    Surface(
-                        onClick = { account = true },
-                        shape = RoundedCornerShape(18.dp),
-                        color = scheme.surfaceContainerHigh,
-                        modifier = Modifier.padding(start = 10.dp, top = 30.dp, end = 16.dp),
-                    ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Avatar with a ring the colour of the page, its decoration and your status.
+                Box(
+                    Modifier.padding(start = 18.dp, top = bannerHeight - avatarSize / 2 - 8.dp).size(avatarSize + 12.dp)
+                        .clip(CircleShape).background(bg).clickable { editing = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AvatarWithStatus(me, status, avatarSize)
+                }
+                x?.decoration?.let {
+                    AsyncImage(
+                        it, contentDescription = null,
+                        modifier = Modifier.padding(start = 18.dp + 6.dp - avatarSize * 0.1f, top = bannerHeight - avatarSize / 2 - 2.dp - avatarSize * 0.1f)
+                            .size(avatarSize * 1.2f),
+                    )
+                }
+                // A thought bubble for your status.
+                Column(Modifier.padding(start = 18.dp + avatarSize + 14.dp, top = bannerHeight - 6.dp, end = 16.dp)) {
+                    Surface(onClick = { account = true }, shape = RoundedCornerShape(20.dp), color = card, shadowElevation = 2.dp) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             val custom = c.prefs.customStatus
-                            if (custom.isBlank()) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
-                                Text("Set a status", color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
-                            } else {
-                                Text(custom, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val activity = c.activities[me.id]?.firstOrNull()?.let { activitySummary(it) }
+                            when {
+                                custom.isNotBlank() -> Text(custom, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                activity != null -> Text(activity, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                else -> {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+                                    Text("What's on your mind?", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 6.dp))
+                                }
                             }
                         }
                     }
+                    Row(Modifier.padding(start = 2.dp, top = 3.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(card))
+                    }
                 }
             }
-            Column(Modifier.padding(horizontal = 16.dp)) {
+
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { account = true }.padding(vertical = 2.dp),
+                    Modifier.clip(RoundedCornerShape(12.dp)).clickable { account = true },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(me.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        me.displayName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
                     Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Switch account or status", tint = scheme.onSurfaceVariant)
                 }
-                Text(
-                    me.username + (x?.pronouns?.let { " • $it" } ?: ""),
-                    color = scheme.onSurfaceVariant,
-                )
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(status)))
-                    Text(statusLabel(status), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        me.username + (x?.pronouns?.let { " • $it" } ?: ""),
+                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    x?.tag?.let { tag ->
+                        Surface(shape = RoundedCornerShape(8.dp), color = card, modifier = Modifier.padding(start = 8.dp)) {
+                            Row(Modifier.padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                x?.tagBadge?.let { AsyncImage(it, contentDescription = null, modifier = Modifier.size(14.dp).padding(end = 1.dp)) }
+                                Text(tag, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                            }
+                        }
+                    }
                 }
                 x?.badges?.takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(10.dp))
                     BadgeRow(it)
                 }
-                Spacer(Modifier.height(14.dp))
-                Button(onClick = { editing = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Icon(Icons2.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Edit Profile", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                // Little numbers, tappable.
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stat(c.friends().size.toString(), "Friends", card) { tab = 1 }
+                    Stat(c.guilds.size.toString(), "Servers", card) { nav.push("servers") }
+                    Stat(joinYear(me.id), "Joined", card) { tab = 0 }
+                }
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { editing = true },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
+                    ) {
+                        Icon(Icons2.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Edit Profile", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                    }
+                    SquareButton(Icons2.Emoji, "Set your status", card) { account = true }
+                    SquareButton(Icons2.Copy, "Copy username", card) {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(me.username))
+                        c.notice = "Username copied."
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            PrimaryTabRow(selectedTabIndex = tab, containerColor = scheme.surface, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("About") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Friends · ${c.friends().size}") })
+
+            // Pill switcher.
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(50)).background(card).padding(4.dp),
+            ) {
+                for ((i, label) in listOf("About", "Friends").withIndex()) {
+                    val on = tab == i
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) scheme.primary else Color.Transparent)
+                            .clickable { tab = i }.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, fontWeight = FontWeight.Bold, color = if (on) scheme.onPrimary else scheme.onSurfaceVariant)
+                    }
+                }
             }
-            Spacer(Modifier.height(8.dp))
+
             if (tab == 0) {
                 if (!c.activities[me.id].isNullOrEmpty()) {
-                    ProfileCard {
-                        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { ProfileActivities(c, me.id) }
+                    ProfileCard(card) {
+                        Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp)) { ProfileActivities(c, me.id) }
                     }
                 }
-                ProfileCard("About me", action = { IconButton(onClick = { editing = true }) { Icon(Icons2.Edit, contentDescription = "Edit bio", modifier = Modifier.size(18.dp)) } }) {
-                    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                ProfileCard(card, "About me", action = {
+                    IconButton(onClick = { editing = true }) { Icon(Icons2.Edit, contentDescription = "Edit about me", modifier = Modifier.size(18.dp)) }
+                }) {
+                    Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) {
                         val bio = x?.bio
                         if (bio != null) MarkdownText(c, bio)
-                        else Text("Tell people a little about yourself.", color = scheme.onSurfaceVariant)
+                        else Text("Say something about yourself.", color = scheme.onSurfaceVariant)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Member since", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = scheme.onSurfaceVariant)
+                        Text(memberSince(me.id) ?: "", modifier = Modifier.padding(top = 2.dp))
                     }
                 }
-                ProfileCard("Member since") {
-                    Text(
-                        memberSince(me.id) ?: "",
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 2.dp),
-                    )
-                }
-                ProfileCard("Connections", action = {
+                ProfileCard(card, "Connections", action = {
                     IconButton(onClick = { nav.push("connections") }) { Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Manage connections") }
                 }) {
                     val list = x?.connections.orEmpty()
                     if (list.isEmpty()) {
                         Text(
-                            "Show your GitHub, Spotify and more on your profile.",
+                            "Show your GitHub, Spotify and more here.",
                             color = scheme.onSurfaceVariant,
-                            modifier = Modifier.clickable { nav.push("connections") }.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { nav.push("connections") }.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
                         )
                     } else {
                         ConnectionRows(list)
                     }
                 }
             } else {
-                val friends = c.friends()
-                ProfileCard {
-                    if (friends.isEmpty()) {
-                        Text("No friends yet.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
-                    }
-                    val online = friends.sortedBy { if ((c.presence[it.id] ?: "offline") == "offline") 1 else 0 }
-                    for (f in online) {
+                val friends = c.friends().sortedBy { if ((c.presence[it.id] ?: "offline") == "offline") 1 else 0 }
+                ProfileCard(card) {
+                    if (friends.isEmpty()) Text("No friends yet.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
+                    for (f in friends) {
                         Row(
                             Modifier.fillMaxWidth().clickable { nav.profile = f.id to null }.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AvatarWithStatus(f.user, c.presence[f.id]?.takeIf { it != "offline" }, 40.dp)
+                            AvatarWithStatus(f.user, c.presence[f.id]?.takeIf { it != "offline" }, 42.dp)
                             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                                 Text(f.nickname ?: f.user.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -355,40 +456,34 @@ fun MyProfileScreen(c: DiscordClient) {
                     }
                 }
             }
-            Spacer(Modifier.height(110.dp))
-        }
-        // Shortcuts, floating over the bottom.
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = scheme.surfaceContainerHighest,
-            shadowElevation = 6.dp,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-        ) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-                Shortcut(Icons2.Bookmark, "Saved") { nav.push("saved") }
-                Shortcut(Icons2.Person, "Account") { nav.push("account") }
-                Shortcut(Icons2.Eye, "Look") { nav.push("appearance") }
-                Shortcut(Icons.Filled.Settings, "Settings") { nav.push("settings") }
-            }
+            Spacer(Modifier.navigationBarsPadding().height(32.dp))
         }
     }
 }
 
 @Composable
-private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.35f)).clickable(onClick = onClick),
+        Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = label, tint = Color.White) }
+    ) { Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp)) }
 }
 
 @Composable
-private fun Shortcut(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SquareButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(color).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp)) }
+}
+
+@Composable
+private fun RowScope.Stat(value: String, label: String, color: Color, onClick: () -> Unit) {
     Column(
-        Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(color).clickable(onClick = onClick).padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

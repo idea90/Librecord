@@ -289,9 +289,15 @@ class Rest(private val token: String, private val userAgent: String) {
         }
     }
 
-    suspend fun profile(userId: String, guildId: String?): JSONObject {
-        val q = "?with_mutual_guilds=true&with_mutual_friends_count=false" + (guildId?.let { "&guild_id=$it" } ?: "")
-        return JSONObject(call { request("/users/$userId/profile$q").get().build() })
+    suspend fun profile(userId: String, guildId: String?, mutual: Boolean = true): JSONObject {
+        val q = "?with_mutual_guilds=$mutual&with_mutual_friends_count=false" + (guildId?.let { "&guild_id=$it" } ?: "")
+        return try {
+            JSONObject(call { request("/users/$userId/profile$q").get().build() })
+        } catch (e: HttpException) {
+            // Your own profile has no mutual servers; ask again plainly if Discord turns it down.
+            if (!mutual || e.code != 400) throw e
+            JSONObject(call { request("/users/$userId/profile?with_mutual_guilds=false").get().build() })
+        }
     }
 
     /** Opens (or finds) the DM with a user. */

@@ -263,7 +263,7 @@ fun EditProfileSheet(c: DiscordClient, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(me.id) {
-        runCatching { c.api { it.profile(me.id, null) } }.getOrNull()?.optJSONObject("user_profile")?.let { p ->
+        runCatching { c.api { it.profile(me.id, null, mutual = false) } }.getOrNull()?.optJSONObject("user_profile")?.let { p ->
             pronouns = p.optString("pronouns")
             bio = p.optString("bio")
         }
