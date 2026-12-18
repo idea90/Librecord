@@ -185,7 +185,8 @@ class Gateway(
                 }
                 0 -> {
                     val type = msg.optString("t")
-                    val d = msg.optJSONObject("d") ?: JSONObject()
+                    // A few events (SESSIONS_REPLACE) carry a list; those arrive as {"items": [...]}.
+                    val d = msg.optJSONObject("d") ?: msg.optJSONArray("d")?.let { JSONObject().put("items", it) } ?: JSONObject()
                     if (type == "READY") {
                         sessionId = d.optString("session_id").ifBlank { null }
                         resumeUrl = d.optString("resume_gateway_url").ifBlank { null }

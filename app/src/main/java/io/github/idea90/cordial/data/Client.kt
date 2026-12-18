@@ -1140,6 +1140,21 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     // ---- People ----
 
+    /** Activities across all your signed-in sessions; Discord's "all" session already merges them. */
+    private fun sessionActivities(sessions: JSONArray?): List<Activity>? {
+        sessions ?: return null
+        val list = (0 until sessions.length()).mapNotNull { sessions.optJSONObject(it) }
+        val all = list.firstOrNull { it.optString("session_id") == "all" }
+        val acts = if (all != null) Parse.activities(all) else list.flatMap { Parse.activities(it) }
+        return acts.distinctBy { it.type to it.name }
+    }
+
+    private fun setMyActivities(acts: List<Activity>?) {
+        val id = me?.id ?: return
+        acts ?: return
+        if (acts.isEmpty()) activities.remove(id) else activities[id] = acts
+    }
+
     private fun presenceJson(): JSONObject {
         val activities = JSONArray()
         val custom = prefs.customStatus
@@ -1440,7 +1455,16 @@ class DiscordClient(context: Context, val userAgent: String) {
             }
             "READY" -> {
                 val parsed = parseReady(d)
-                scope.launch { applyReady(parsed) }
+                val mine = sessionActivities(d.optJSONArray("sessions"))
+                scope.launch {
+                    applyReady(parsed)
+                    setMyActivities(mine)
+                }
+            }
+            // Your own presence: what you play or listen to on any device, Spotify included.
+            "SESSIONS_REPLACE" -> {
+                val mine = sessionActivities(d.optJSONArray("items"))
+                scope.launch { setMyActivities(mine) }
             }
             "READY_SUPPLEMENTAL" -> {
                 val pres = HashMap<String, Pair<String, String?>>()

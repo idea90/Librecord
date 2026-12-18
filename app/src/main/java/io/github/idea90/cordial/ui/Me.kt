@@ -298,6 +298,11 @@ fun MyProfileScreen(c: DiscordClient) {
             }
             Spacer(Modifier.height(8.dp))
             if (tab == 0) {
+                if (!c.activities[me.id].isNullOrEmpty()) {
+                    ProfileCard {
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { ProfileActivities(c, me.id) }
+                    }
+                }
                 ProfileCard("About me", action = { IconButton(onClick = { editing = true }) { Icon(Icons2.Edit, contentDescription = "Edit bio", modifier = Modifier.size(18.dp)) } }) {
                     Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                         val bio = x?.bio
@@ -310,11 +315,6 @@ fun MyProfileScreen(c: DiscordClient) {
                         memberSince(me.id) ?: "",
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 2.dp),
                     )
-                }
-                if (!c.activities[me.id].isNullOrEmpty()) {
-                    ProfileCard {
-                        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { ProfileActivities(c, me.id) }
-                    }
                 }
                 ProfileCard("Connections", action = {
                     IconButton(onClick = { nav.push("connections") }) { Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Manage connections") }
@@ -346,7 +346,7 @@ fun MyProfileScreen(c: DiscordClient) {
                             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                                 Text(f.nickname ?: f.user.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    c.customStatus[f.id] ?: statusLabel(c.presence[f.id]),
+                                    c.activities[f.id]?.firstOrNull()?.let { activitySummary(it) } ?: c.customStatus[f.id] ?: statusLabel(c.presence[f.id]),
                                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )

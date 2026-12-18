@@ -217,6 +217,15 @@ private fun activityLabel(a: Activity): String = when (a.type) {
     else -> "Playing"
 }
 
+/** One line for a list: "Listening to Spotify", "Playing Minecraft". */
+internal fun activitySummary(a: Activity): String = when (a.type) {
+    1 -> "Live on ${a.name}"
+    2 -> "Listening to ${a.name}"
+    3 -> "Watching ${a.name}"
+    5 -> "Competing in ${a.name}"
+    else -> "Playing ${a.name}"
+}
+
 private fun clockOf(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     val h = s / 3600

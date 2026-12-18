@@ -67,14 +67,14 @@ fun AppearanceScreen(c: DiscordClient) {
         }
         Preview(c)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            item { SectionLabel("Theme") }
-            item {
+            item { SettingsGroup("Theme") {
+            run {
                 Choice(
                     "Mode", p.themeMode,
                     listOf("dark" to "Dark", "light" to "Light", "system" to "Follow phone"),
                 ) { p.setThemeMode(it) }
             }
-            item {
+            run {
                 Block("Accent color") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for ((name, rgb) in AccentPresets) {
@@ -94,7 +94,7 @@ fun AppearanceScreen(c: DiscordClient) {
                     }
                 }
             }
-            if (p.theme != "you") item {
+            if (p.theme != "you") run {
                 val hsv = remember(p.accent) {
                     FloatArray(3).also { android.graphics.Color.colorToHSV(p.accent or 0xFF000000.toInt(), it) }
                 }
@@ -113,7 +113,7 @@ fun AppearanceScreen(c: DiscordClient) {
                     })
                 }
             }
-            if (p.theme != "you") item {
+            if (p.theme != "you") run {
                 Block("Background tint: ${(p.tint * 100).toInt()}%") {
                     Text(
                         "How much the accent color shows in backgrounds and cards.",
@@ -122,58 +122,62 @@ fun AppearanceScreen(c: DiscordClient) {
                     Slider(value = p.tint, onValueChange = { p.setTint((it * 20).toInt() / 20f) }, valueRange = 0f..1f, steps = 19)
                 }
             }
-            if (dark) item { SwitchRow("AMOLED black", "Pure black backgrounds for OLED screens.", p.amoled) { p.setAmoled(it) } }
+            if (dark) run { GroupSwitch("AMOLED black", "Pure black backgrounds for OLED screens.", p.amoled) { p.setAmoled(it) } }
 
-            item { SectionLabel("Home") }
-            item {
+            } }
+            item { SettingsGroup("Home") {
+            run {
                 Choice(
                     "Home screen", p.homeLayout,
                     listOf("discord" to "Classic", "hub" to "Hub"),
                 ) { p.setHomeLayout(it) }
             }
 
-            item { SectionLabel("Size") }
-            item {
+            } }
+            item { SettingsGroup("Size") {
+            run {
                 Choice(
                     "App size", p.uiSize,
                     listOf("compact" to "Compact", "default" to "Default", "comfortable" to "Comfortable"),
                 ) { p.setUiSize(it) }
             }
 
-            item { SectionLabel("Text") }
-            item {
+            } }
+            item { SettingsGroup("Text") {
+            run {
                 Choice(
                     "Font", p.font,
                     listOf("default" to "Default", "rounded" to "Medium", "condensed" to "Condensed", "serif" to "Serif", "mono" to "Mono"),
                 ) { p.setFont(it) }
             }
-            item {
+            run {
                 Block("Text size: ${(p.textScale * 100).toInt()}%") {
                     Slider(value = p.textScale, onValueChange = { p.setTextScale((it * 20).toInt() / 20f) }, valueRange = 0.8f..1.4f, steps = 11)
                 }
             }
-            item {
+            run {
                 Choice("Clock", p.clock, listOf("system" to "Like the phone", "12" to "12-hour", "24" to "24-hour")) { p.setClock(it) }
             }
 
-            item { SectionLabel("Messages") }
-            item {
+            } }
+            item { SettingsGroup("Messages") {
+            run {
                 Choice(
                     "Layout", p.messageStyle,
                     listOf("cozy" to "Cozy", "compact" to "Compact", "bubbles" to "Bubbles"),
                 ) { p.setMessageStyle(it) }
             }
-            item {
+            run {
                 Block("Space between messages: ${(p.spacing * 100).toInt()}%") {
                     Slider(value = p.spacing, onValueChange = { p.setSpacing((it * 10).toInt() / 10f) }, valueRange = 0.3f..2f, steps = 16)
                 }
             }
-            item { SwitchRow("Role colors on names", "Show names in the color of each person's top role.", p.roleColors) { p.setRoleColors(it) } }
-            item {
-                SwitchRow("Swipe gestures", "Swipe a message left to reply, right to go back.", p.swipeGestures) { p.setSwipeGestures(it) }
+            run { GroupSwitch("Role colors on names", "Show names in the color of each person's top role.", p.roleColors) { p.setRoleColors(it) } }
+            run {
+                GroupSwitch("Swipe gestures", "Swipe a message left to reply, right to go back.", p.swipeGestures) { p.setSwipeGestures(it) }
             }
-            item { QuickReactions(c) }
-            item {
+            run { QuickReactions(c) }
+            run {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val pick = androidx.activity.compose.rememberLauncherForActivityResult(
                     androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -187,7 +191,7 @@ fun AppearanceScreen(c: DiscordClient) {
                 }
                 var gallery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
-                SettingRow(
+                GroupRow(
                     "Chat wallpaper",
                     if (p.wallpaper.isEmpty()) "Pick a picture to show behind your messages." else "Tap to pick another picture.",
                 ) { gallery = true }
@@ -211,27 +215,28 @@ fun AppearanceScreen(c: DiscordClient) {
                 }
             }
             if (p.wallpaper.isNotEmpty()) {
-                item {
+                run {
                     Block("Wallpaper wash: ${(p.wallpaperDim * 100).toInt()}%") {
                         Slider(value = p.wallpaperDim, onValueChange = { p.setWallpaperDim((it * 20).toInt() / 20f) }, valueRange = 0f..0.9f, steps = 17)
                     }
                 }
-                item {
+                run {
                     val context = androidx.compose.ui.platform.LocalContext.current
-                    SettingRow("Remove wallpaper", null) {
+                    GroupRow("Remove wallpaper", null) {
                         p.setWallpaper("")
                         runCatching { java.io.File(context.filesDir, "wallpaper").deleteRecursively() }
                     }
                 }
             }
 
-            item { SectionLabel("Shapes") }
-            item {
+            } }
+            item { SettingsGroup("Shapes") {
+            run {
                 Choice("Avatars", p.avatarShape, listOf("circle" to "Circle", "rounded" to "Rounded", "square" to "Square")) {
                     p.setAvatarShape(it)
                 }
             }
-            item {
+            run {
                 Block("Avatar size: ${p.avatarSize} dp") {
                     Slider(
                         value = p.avatarSize.toFloat(), onValueChange = { p.setAvatarSize(it.toInt()) },
@@ -239,13 +244,13 @@ fun AppearanceScreen(c: DiscordClient) {
                     )
                 }
             }
-            item {
+            run {
                 Choice(
                     "Server icons", p.serverShape,
                     listOf("morph" to "Change on tap", "circle" to "Circle", "rounded" to "Rounded", "square" to "Square"),
                 ) { p.setServerShape(it) }
             }
-            item {
+            run {
                 Block("Roundness: ${(p.roundness * 100).toInt()}%") {
                     Text(
                         "Corners of cards, sheets, buttons and bubbles.",
@@ -254,6 +259,8 @@ fun AppearanceScreen(c: DiscordClient) {
                     Slider(value = p.roundness, onValueChange = { p.setRoundness((it * 10).toInt() / 10f) }, valueRange = 0f..2f, steps = 19)
                 }
             }
+
+            } }
         }
     }
     if (confirmReset) {
@@ -380,7 +387,7 @@ private fun QuickReactions(c: DiscordClient) {
 
 @Composable
 private fun Block(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(title, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         content()
@@ -418,3 +425,13 @@ private fun saveWallpaper(context: android.content.Context, uri: android.net.Uri
     dir.listFiles()?.forEach { if (it != f) it.delete() }
     android.net.Uri.fromFile(f).toString()
 }.getOrNull()
+
+@Composable
+private fun GroupSwitch(title: String, sub: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { SwitchRow(title, sub, checked, enabled, onChange) }
+}
+
+@Composable
+private fun GroupRow(title: String, sub: String?, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { SettingRow(title, sub, onClick) }
+}

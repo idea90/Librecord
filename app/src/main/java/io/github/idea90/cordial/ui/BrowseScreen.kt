@@ -182,7 +182,9 @@ private fun ProfileBar(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
                         )
                     }
                     Text(
-                        c.prefs.customStatus.takeIf { it.isNotBlank() } ?: statusLabel(status),
+                        c.prefs.customStatus.takeIf { it.isNotBlank() }
+                            ?: me?.let { u -> c.activities[u.id]?.firstOrNull()?.let { activitySummary(it) } }
+                            ?: statusLabel(status),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

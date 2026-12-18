@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,59 +93,54 @@ fun AccountScreen(c: DiscordClient) {
     val phone = full?.optString("phone")?.takeIf { it.isNotBlank() && it != "null" }
     val mfa = full?.optBoolean("mfa_enabled", false) == true
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Account", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            if (me != null) item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AvatarWithStatus(me, c.prefs.status, 64.dp)
+    SettingsPage("Account") {
+        if (me != null) item {
+            Surface(
+                onClick = { nav.push("me") },
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AvatarWithStatus(me, c.prefs.status, 56.dp)
                     Column(Modifier.padding(start = 16.dp)) {
-                        Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("@" + me.username, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(me.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text("@" + me.username, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
                     }
                 }
             }
-            item { SectionLabel("Profile") }
-            item { SettingRow("Edit profile", "Avatar, banner, display name, pronouns and about me.") { editProfile = true } }
-            item { SectionLabel("Sign-in") }
-            item { SettingRow("Username", me?.let { "@" + it.username }) { dialog = "username" } }
-            item {
-                ListItem(
-                    headlineContent = { Text("Email") },
-                    supportingContent = {
-                        Text(
-                            (if (email == null) "None" else if (showEmail) email else maskEmail(email)) +
-                                if (email != null && !verified) " · not verified" else "",
-                        )
-                    },
-                    trailingContent = {
-                        if (email != null) TextButton(onClick = { showEmail = !showEmail }) { Text(if (showEmail) "Hide" else "Show") }
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickableRow { dialog = "email" },
+        }
+        item {
+            SettingsGroup("Profile") {
+                NiceRow(Icons2.Edit, "Edit profile", "Avatar, banner, display name, pronouns and about me.", SetTone.Primary) { editProfile = true }
+            }
+        }
+        item {
+            SettingsGroup("Sign-in") {
+                NiceRow(Icons2.Person, "Username", me?.let { "@" + it.username }, SetTone.Secondary) { dialog = "username" }
+                NiceRow(
+                    Icons2.Mail, "Email",
+                    (if (email == null) "None" else if (showEmail) email else maskEmail(email)) +
+                        if (email != null && !verified) " · not verified" else "",
+                    SetTone.Secondary,
+                    trailing = if (email != null) { { TextButton(onClick = { showEmail = !showEmail }) { Text(if (showEmail) "Hide" else "Show") } } } else null,
+                ) { dialog = "email" }
+                NiceRow(Icons2.Phone, "Phone", phone?.let { if (showEmail) it else "•••• " + it.takeLast(4) } ?: "None", SetTone.Secondary, onClick = null)
+                NiceRow(Icons2.Key, "Password", "Change the password you sign in with.", SetTone.Secondary) { dialog = "password" }
+                NiceRow(
+                    Icons2.Shield, "Two-factor authentication",
+                    if (mfa) "On. Librecord asks for a code before changes that need it." else "Off. You can turn it on in Discord's own app or website.",
+                    if (mfa) SetTone.Secondary else SetTone.Error,
+                    onClick = null,
                 )
             }
-            item {
-                ListItem(
-                    headlineContent = { Text("Phone") },
-                    supportingContent = { Text(phone?.let { if (showEmail) it else "•••• " + it.takeLast(4) } ?: "None") },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+        }
+        item {
+            SettingsGroup("Privacy and devices") {
+                NiceRow(Icons2.Shield, "Privacy & safety", "Who can DM you or add you, the spam filter and sensitive media.", SetTone.Tertiary) { nav.push("privacy") }
+                NiceRow(Icons2.Phone, "Devices", "Everywhere you're signed in, and signing them out.", SetTone.Tertiary) { nav.push("devices") }
+                NiceRow(Icons2.Link, "Connections", "Spotify, Steam, GitHub and other accounts on your profile.", SetTone.Tertiary) { nav.push("connections") }
             }
-            item { SettingRow("Password", "Change the password you sign in with.") { dialog = "password" } }
-            item {
-                ListItem(
-                    headlineContent = { Text("Two-factor authentication") },
-                    supportingContent = {
-                        Text(if (mfa) "On. Librecord asks for a code before changes that need it." else "Off. You can turn it on in Discord's own app or website.")
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-            }
-            item { SectionLabel("Privacy and devices") }
-            item { SettingRow("Privacy & safety", "Who can DM you or add you, the spam filter and sensitive media.") { nav.push("privacy") } }
-            item { SettingRow("Devices", "Everywhere you're signed in, and signing them out.") { nav.push("devices") } }
-            item { SettingRow("Connections", "Spotify, Steam, GitHub and other accounts on your profile.") { nav.push("connections") } }
         }
     }
     when (dialog) {
@@ -487,55 +483,46 @@ fun PrivacyScreen(c: DiscordClient) {
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar("Privacy & safety", onBack = { nav.back() })
-        val cur = p
-        if (cur == null) {
+    val cur = p
+    if (cur == null) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            BackBar("Privacy & safety", onBack = { nav.back() })
             if (error != null) CenterNote(error!!) else CenterNote("Loading…", loading = true)
-            return@Column
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item { SectionLabel("Direct messages") }
-            item {
+    } else SettingsPage("Privacy & safety") {
+        item {
+            SettingsGroup("Direct messages") {
                 val blocked = cur.restrictedGuilds.count { id -> c.guilds.any { it.id == id } }
-                SwitchRow(
-                    "Allow DMs from server members",
+                NiceSwitch(
+                    Icons2.Chat, "Allow DMs from server members",
                     "For servers you join from now on." + if (blocked > 0) " $blocked of your servers can't DM you now." else "",
-                    !cur.newServersRestricted,
+                    !cur.newServersRestricted, SetTone.Primary,
                 ) { askApply = it }
-            }
-            item {
-                Pick(
-                    "Filter spam in DMs", cur.spamFilter.toString(),
-                    listOf("3" to "From everyone", "2" to "From non-friends", "1" to "Off"),
+                NiceChoice(
+                    Icons2.Shield, "Filter spam in DMs", null, SetTone.Primary,
+                    listOf("3" to "From everyone", "2" to "From non-friends", "1" to "Off"), cur.spamFilter.toString(),
                 ) { save(cur.copy(spamFilter = it.toInt())) }
             }
-            item { SectionLabel("Sensitive media") }
-            item {
-                Text(
-                    "What Discord does with pictures it thinks are explicit.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
+        }
+        item {
             val media = listOf("1" to "Show", "2" to "Blur", "3" to "Block")
-            item { Pick("DMs from friends", cur.mediaFriends.toString(), media) { save(cur.copy(mediaFriends = it.toInt())) } }
-            item { Pick("DMs from others", cur.mediaOthers.toString(), media) { save(cur.copy(mediaOthers = it.toInt())) } }
-            item { Pick("Server channels", cur.mediaServers.toString(), media) { save(cur.copy(mediaServers = it.toInt())) } }
-            item { SectionLabel("Who can send you friend requests") }
+            SettingsGroup("Sensitive media") {
+                GroupNote("What Discord does with pictures it thinks are explicit.")
+                NiceChoice(Icons2.People, "DMs from friends", null, SetTone.Secondary, media, cur.mediaFriends.toString()) { save(cur.copy(mediaFriends = it.toInt())) }
+                NiceChoice(Icons2.Mail, "DMs from others", null, SetTone.Secondary, media, cur.mediaOthers.toString()) { save(cur.copy(mediaOthers = it.toInt())) }
+                NiceChoice(Icons2.Hash, "Server channels", null, SetTone.Secondary, media, cur.mediaServers.toString()) { save(cur.copy(mediaServers = it.toInt())) }
+            }
+        }
+        item {
             val everyone = cur.friendSources and Privacy.EVERYONE != 0
-            item {
-                SwitchRow("Everyone", null, everyone) { on ->
+            SettingsGroup("Who can send you friend requests") {
+                NiceSwitch(Icons2.PersonAdd, "Everyone", null, everyone, SetTone.Tertiary) { on ->
                     save(cur.copy(friendSources = if (on) Privacy.ALL else Privacy.MUTUAL_FRIENDS or Privacy.MUTUAL_GUILDS))
                 }
-            }
-            item {
-                SwitchRow("Friends of friends", null, everyone || cur.friendSources and Privacy.MUTUAL_FRIENDS != 0, enabled = !everyone) { on ->
+                NiceSwitch(Icons2.People, "Friends of friends", null, everyone || cur.friendSources and Privacy.MUTUAL_FRIENDS != 0, SetTone.Tertiary, enabled = !everyone) { on ->
                     save(cur.copy(friendSources = if (on) cur.friendSources or Privacy.MUTUAL_FRIENDS else cur.friendSources and Privacy.MUTUAL_FRIENDS.inv()))
                 }
-            }
-            item {
-                SwitchRow("Server members", null, everyone || cur.friendSources and Privacy.MUTUAL_GUILDS != 0, enabled = !everyone) { on ->
+                NiceSwitch(Icons2.Hash, "Server members", null, everyone || cur.friendSources and Privacy.MUTUAL_GUILDS != 0, SetTone.Tertiary, enabled = !everyone) { on ->
                     save(cur.copy(friendSources = if (on) cur.friendSources or Privacy.MUTUAL_GUILDS else cur.friendSources and Privacy.MUTUAL_GUILDS.inv()))
                 }
             }
@@ -557,17 +544,6 @@ fun PrivacyScreen(c: DiscordClient) {
                 TextButton(onClick = { askApply = null; save(cur.copy(newServersRestricted = !allow)) }) { Text("Only new ones") }
             },
         )
-    }
-}
-
-/** A setting with a few choices, as chips. */
-@Composable
-private fun Pick(title: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-            for ((key, label) in options) FilterChip(selected = value == key, onClick = { if (value != key) onPick(key) }, label = { Text(label) })
-        }
     }
 }
 
