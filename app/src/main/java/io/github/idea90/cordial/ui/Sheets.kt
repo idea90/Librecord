@@ -521,7 +521,7 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                 if (d?.banner != null) AsyncImage(model = d.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(110.dp))
             }
             if (user != null) {
-                Box(Modifier.padding(start = 16.dp).offset(y = 66.dp).size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(5.dp)) {
+                Box(Modifier.padding(start = 16.dp).offset(y = 66.dp).size(84.dp).clip(LocalLook.current.avatarShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(5.dp)) {
                     AvatarWithStatus(user, c.presence[userId] ?: "offline", 74.dp)
                 }
             }

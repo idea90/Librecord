@@ -295,12 +295,14 @@ fun MyProfileScreen(c: DiscordClient) {
                     }
                 }
                 // Avatar with a ring the colour of the page, its decoration and your status.
+                // The ring follows the avatar's own shape (circle, rounded or square, from Appearance).
+                val avatarShape = LocalLook.current.avatarShape
                 Box(
                     Modifier.padding(start = 18.dp, top = bannerHeight - avatarSize / 2 - 8.dp).size(avatarSize + 12.dp)
-                        .clip(CircleShape).background(bg).clickable { editing = true },
+                        .clip(avatarShape).background(bg).clickable { editing = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    AvatarWithStatus(me, status, avatarSize)
+                    Avatar(me, avatarSize)
                 }
                 x?.decoration?.let {
                     AsyncImage(
@@ -309,6 +311,11 @@ fun MyProfileScreen(c: DiscordClient) {
                             .size(avatarSize * 1.2f),
                     )
                 }
+                // Status dot last, so the decoration can't cover it; its border is the page colour.
+                Box(
+                    Modifier.padding(start = 18.dp + 6.dp + avatarSize - 25.dp, top = bannerHeight + avatarSize / 2 - 27.dp)
+                        .size(30.dp).clip(CircleShape).background(bg).padding(5.dp).clip(CircleShape).background(statusColor(status)),
+                )
                 // A thought bubble for your status.
                 Column(Modifier.padding(start = 18.dp + avatarSize + 14.dp, top = bannerHeight - 6.dp, end = 16.dp)) {
                     Surface(onClick = { account = true }, shape = RoundedCornerShape(20.dp), color = card, shadowElevation = 2.dp) {

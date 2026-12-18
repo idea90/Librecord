@@ -93,7 +93,7 @@ fun AvatarWithStatus(user: User, status: String?, size: Dp = 40.dp, modifier: Mo
             val dot = (size.value * 0.32f).coerceAtLeast(10f).dp
             Box(
                 Modifier.align(Alignment.BottomEnd).size(dot).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface).padding((dot.value * 0.16f).coerceAtLeast(2f).dp).clip(CircleShape)
                     .background(statusColor(status))
             )
         }
