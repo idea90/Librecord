@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -205,7 +207,7 @@ fun MessageItem(
                 )
             }
             if (!m.isNormal()) {
-                SystemLine(m)
+                SystemLine(c, m)
 
                 m.thread?.let { ThreadChip(it) { nav.openChannel(it.id) } }
                 return@Column
@@ -450,34 +452,58 @@ private fun ReplyPreview(c: DiscordClient, guildId: String?, ref: Message?, dele
     }
 }
 
-@Composable
-private fun SystemLine(m: Message) {
-    val who = m.author.displayName
-    val text = when (m.type) {
-        1 -> "$who added someone to the group."
-        2 -> "$who removed someone from the group."
-        3 -> "$who started a call."
-        4 -> "$who changed the channel name: ${m.content}"
-        5 -> "$who changed the channel icon."
-        6 -> "$who pinned a message."
-        7 -> "$who joined the server."
-        8, 9, 10, 11 -> "$who boosted the server."
-        18 -> "$who started a thread: ${m.content}"
-        else -> m.content.ifBlank { "System message" }
+/** What a system message says, and the icon beside it. */
+internal fun systemText(c: DiscordClient, m: Message): Pair<String, ImageVector> {
+    val mine = m.author.id == c.me?.id
+    val who = if (mine) "You" else m.author.displayName
+    val other = m.mentions.firstOrNull()?.let { if (it.id == c.me?.id) "you" else it.displayName } ?: "someone"
+    val place = if (c.channel(m.channelId)?.isThread == true) "the thread" else "the group"
+    val (text, icon) = when (m.type) {
+        1 -> "$who added $other to $place." to Icons2.PersonAdd
+        2 -> (if (m.mentions.firstOrNull()?.id == m.author.id) "$who left $place." else "$who removed $other from $place.") to Icons2.Person
+        3 -> "$who started a call." to Icons2.Phone
+        4 -> (if (m.content.isBlank()) "$who changed the channel name." else "$who changed the channel name to ${m.content}.") to Icons2.Edit
+        5 -> "$who changed the channel icon." to Icons2.Edit
+        6 -> "$who pinned a message." to Icons2.Pin
+        7 -> "$who joined the server." to Icons2.PersonAdd
+        8, 9, 10, 11 -> "$who boosted the server${m.content.toIntOrNull()?.takeIf { it > 1 }?.let { " $it times" } ?: ""}." to Icons2.Star
+        12 -> "$who followed ${m.content.ifBlank { "a channel" }} here." to Icons2.Megaphone
+        18 -> "$who started a thread: ${m.content}" to Icons2.Thread
+        24 -> "AutoMod blocked a message." to Icons2.Shield
+        27 -> "$who started a stage: ${m.content}" to Icons2.Volume
+        28 -> "$who ended the stage: ${m.content}" to Icons2.Volume
+        29 -> "$who is now a speaker." to Icons2.Mic
+        30 -> "$who asked to speak." to Icons2.Mic
+        31 -> "$who changed the stage topic to ${m.content}." to Icons2.Volume
+        36 -> "$who paused invites and DMs for safety." to Icons2.Shield
+        37 -> "$who turned safety actions back off." to Icons2.Shield
+        38 -> "$who reported a raid." to Icons2.Shield
+        39 -> "$who reported a false alarm." to Icons2.Shield
+        46 -> "A poll has ended." to Icons2.Poll
+        65 -> "$who started a voice hangout." to Icons2.Volume
+        67 -> {
+            // Discord posts this in the DM, written by whoever accepted.
+            val them = c.channel(m.channelId)?.recipients?.firstOrNull()?.displayName ?: "them"
+            (if (mine) "You accepted $them's friend request." else "$who accepted your friend request. You're friends now.") to Icons2.PersonAdd
+        }
+        else -> m.content.ifBlank { "$who did something Librecord can't show yet." } to Icons2.Chat
     }
-    Row(Modifier.padding(start = 52.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            Format.stamp(m.timestamp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp),
-        )
+    return text to icon
+}
+
+@Composable
+private fun SystemLine(c: DiscordClient, m: Message) {
+    val (text, icon) = systemText(c, m)
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).background(scheme.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(16.dp)) }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            Text(Format.stamp(m.timestamp), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+        }
     }
 }
 

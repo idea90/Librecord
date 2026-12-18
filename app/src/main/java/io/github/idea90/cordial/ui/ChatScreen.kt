@@ -415,16 +415,11 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         }
                     }
                     item(key = "top") {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            when {
-                                c.loading[channelId] == true -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                                c.hasMore[channelId] == false -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        "This is the start of ${if (channel?.isDm == true) "your conversation" else "#$title"}.",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                        when {
+                            c.loading[channelId] == true -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                             }
+                            c.hasMore[channelId] == false -> ChatIntro(c, channel, title)
                         }
                     }
                 }
@@ -459,12 +454,19 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
+                        val dmWith = channel?.takeIf { it.type == ChannelType.DM }?.recipients?.firstOrNull()
+                        if (dmWith != null) {
+                            AvatarWithStatus(
+                                dmWith, c.presence[dmWith.id] ?: "offline", 36.dp,
+                                Modifier.padding(end = 10.dp).clickable { nav.openProfile(dmWith.id, null) },
+                            )
+                        }
                         Box(Modifier.weight(1f).padding(start = 2.dp)) {
                             Column(Modifier.clickable(enabled = channel?.type == ChannelType.DM) {
                                 channel?.recipients?.firstOrNull()?.let { nav.openProfile(it.id, null) }
                             }) {
                                 Text(
-                                    if (channel?.type == ChannelType.GROUP_DM) title else prefix + title,
+                                    if (channel?.type == ChannelType.GROUP_DM || dmWith != null) title else prefix + title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium,
