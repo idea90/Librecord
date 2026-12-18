@@ -2,6 +2,10 @@
 
 package io.github.idea90.cordial.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
@@ -512,95 +516,183 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
         }
     }
     val known = c.user(userId)
-    AppSheet(onClose) {
-        val d = data
-        val user = d?.user ?: known
-        Box(Modifier.fillMaxWidth().height(150.dp)) {
-            val accent = d?.accent?.let { Color(0xFF000000 or (it.toLong() and 0xFFFFFF)) } ?: MaterialTheme.colorScheme.primaryContainer
-            Box(Modifier.fillMaxWidth().height(110.dp).background(accent)) {
-                if (d?.banner != null) AsyncImage(model = d.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(110.dp))
-            }
-            if (user != null) {
-                Box(Modifier.padding(start = 16.dp).offset(y = 66.dp).size(84.dp).clip(LocalLook.current.avatarShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(5.dp)) {
-                    AvatarWithStatus(user, c.presence[userId] ?: "offline", 74.dp)
+    val d = data
+    val x = extras
+    val user = d?.user ?: known
+    val scheme = MaterialTheme.colorScheme
+    fun rgb(v: Int) = Color(0xFF000000 or (v.toLong() and 0xFFFFFF))
+    // Their profile theme colours the sheet, else their banner colour, else the app's accent.
+    val tint = x?.theme?.firstOrNull()?.let(::rgb) ?: d?.accent?.let(::rgb) ?: scheme.primary
+    val tint2 = x?.theme?.getOrNull(1)?.let(::rgb) ?: tint
+    val bg = androidx.compose.ui.graphics.lerp(scheme.surfaceContainerLow, tint, if (x?.theme?.isNotEmpty() == true) 0.28f else 0.10f)
+    val card = androidx.compose.ui.graphics.lerp(bg, scheme.onSurface, 0.07f)
+    val isMe = userId == c.me?.id
+    val rel = c.relationships.firstOrNull { it.id == userId }
+    val clipboard = LocalClipboardManager.current
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = bg,
+        dragHandle = null,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
+            val avatarSize = 84.dp
+            val bannerH = 132.dp
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.fillMaxWidth().height(bannerH)
+                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tint, tint2.copy(alpha = 0.85f), androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.3f)))),
+                ) {
+                    d?.banner?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.5f to Color.Transparent, 1f to bg.copy(alpha = 0.9f))))
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.75f)))
+                    if (!isMe) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                            GlassButton(Icons.Filled.MoreVert, "More") { menu = true }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Copy username") }, onClick = {
+                                    menu = false
+                                    user?.let { clipboard.setText(AnnotatedString(it.username)); c.notice = "Username copied." }
+                                })
+                                if (rel?.type == 1) DropdownMenuItem(text = { Text("Remove friend") }, onClick = { menu = false; confirmRemove = true })
+                                if (rel?.type != 2) DropdownMenuItem(text = { Text("Block", color = scheme.error) }, onClick = { menu = false; confirmBlock = true })
+                            }
+                        }
+                    }
                 }
-            }
-        }
-        if (user == null) {
-            Text(if (failed) "Couldn't load this profile." else "Loading…", modifier = Modifier.padding(16.dp))
-            return@AppSheet
-        }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(d?.nick ?: c.member(guildId, userId)?.nick ?: user.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                "@${user.username}" + (d?.pronouns?.let { " · $it" } ?: ""),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            c.customStatus[userId]?.let { Text(it, modifier = Modifier.padding(top = 6.dp)) }
-            extras?.badges?.takeIf { it.isNotEmpty() }?.let { Spacer(Modifier.height(8.dp)); BadgeRow(it) }
-            Spacer(Modifier.height(12.dp))
-            val rel = c.relationships.firstOrNull { it.id == userId }
-            val isMe = userId == c.me?.id
-            if (!isMe) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { c.openDm(userId) { id -> onClose(); nav.openChannel(id) } }) { Text("Message") }
-                    when (rel?.type) {
-                        1 -> OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove friend") }
-                        3 -> FilledTonalButton(onClick = { c.relationship(userId, "accept") }) { Text("Accept request") }
-                        4 -> OutlinedButton(onClick = { c.relationship(userId, "remove") }) { Text("Cancel request") }
-                        2 -> OutlinedButton(onClick = { c.relationship(userId, "remove") }) { Text("Unblock") }
-                        else -> if (!user.bot) FilledTonalButton(onClick = { c.relationship(userId, "add") }) { Text("Add friend") }
+                if (user != null) {
+                    val shape = LocalLook.current.avatarShape
+                    Box(
+                        Modifier.padding(start = 16.dp, top = bannerH - avatarSize / 2 - 6.dp).size(avatarSize + 12.dp).clip(shape).background(bg),
+                        contentAlignment = Alignment.Center,
+                    ) { Avatar(user, avatarSize) }
+                    x?.decoration?.let {
+                        AsyncImage(
+                            it, contentDescription = null,
+                            modifier = Modifier.padding(start = 16.dp + 6.dp - avatarSize * 0.1f, top = bannerH - avatarSize / 2 - avatarSize * 0.1f)
+                                .size(avatarSize * 1.2f),
+                        )
+                    }
+                    Box(
+                        Modifier.padding(start = 16.dp + 6.dp + avatarSize - 23.dp, top = bannerH + avatarSize / 2 - 23.dp)
+                            .size(26.dp).clip(CircleShape).background(bg).padding(4.dp).clip(CircleShape)
+                            .background(statusColor(c.presence[userId] ?: "offline")),
+                    )
+                    val bubble = c.customStatus[userId] ?: c.activities[userId]?.firstOrNull()?.let { activitySummary(it) }
+                    if (bubble != null) {
+                        Column(Modifier.padding(start = 16.dp + avatarSize + 24.dp, top = bannerH - 4.dp, end = 16.dp)) {
+                            Surface(shape = RoundedCornerShape(18.dp), color = card, shadowElevation = 2.dp) {
+                                Text(
+                                    bubble, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                            Box(Modifier.padding(start = 2.dp, top = 3.dp).size(8.dp).clip(CircleShape).background(card))
+                        }
                     }
                 }
             }
-            ProfileActivities(c, userId)
-            d?.bio?.let { bio ->
-                SheetLabelInline("About me")
-                MarkdownText(c, bio)
+            if (user == null) {
+                Text(if (failed) "Couldn't load this profile." else "Loading…", modifier = Modifier.padding(20.dp))
+                return@Column
+            }
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(if (user != null) 8.dp else 0.dp))
+                Text(
+                    d?.nick ?: c.member(guildId, userId)?.nick ?: user.displayName,
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        user.username + (d?.pronouns?.let { " • $it" } ?: ""),
+                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    x?.tag?.let { tag ->
+                        Surface(shape = RoundedCornerShape(8.dp), color = card, modifier = Modifier.padding(start = 8.dp)) {
+                            Row(Modifier.padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                x?.tagBadge?.let { AsyncImage(it, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                Text(tag, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                            }
+                        }
+                    }
+                }
+                x?.badges?.takeIf { it.isNotEmpty() }?.let { Spacer(Modifier.height(10.dp)); BadgeRow(it) }
+                if (!isMe) {
+                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { c.openDm(userId) { id -> onClose(); nav.openChannel(id) } },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
+                            Icon(Icons2.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Message", fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                        }
+                        when (rel?.type) {
+                            1 -> SquareButton(Icons2.People, "Friends. Tap to remove.", card) { confirmRemove = true }
+                            3 -> FilledTonalButton(onClick = { c.relationship(userId, "accept") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.height(48.dp)) { Text("Accept") }
+                            4 -> OutlinedButton(onClick = { c.relationship(userId, "remove") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.height(48.dp)) { Text("Requested") }
+                            2 -> OutlinedButton(onClick = { c.relationship(userId, "remove") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.height(48.dp)) { Text("Unblock") }
+                            else -> if (!user.bot) SquareButton(Icons2.PersonAdd, "Add friend", card) { c.relationship(userId, "add") }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (!c.activities[userId].isNullOrEmpty()) {
+                ProfileCard(card) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp)) { ProfileActivities(c, userId) } }
+            }
+            ProfileCard(card, "About me") {
+                Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) {
+                    d?.bio?.let { MarkdownText(c, it) } ?: Text(if (d == null && !failed) "Loading…" else "Nothing here yet.", color = scheme.onSurfaceVariant)
+                    memberSince(userId)?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Member since", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = scheme.onSurfaceVariant)
+                        Text(it, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
             }
             val roleIds = d?.roles?.ifEmpty { null } ?: c.member(guildId, userId)?.roles.orEmpty()
             val g = c.guild(guildId)
             val roles = g?.roles?.filter { it.id in roleIds }?.sortedByDescending { it.position }.orEmpty()
             if (roles.isNotEmpty()) {
-                SheetLabelInline("Roles")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (r in roles) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(if (r.color != 0) Color(0xFF000000 or r.color.toLong()) else OfflineGray))
-                                Text(r.name, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
+                ProfileCard(card, "Roles") {
+                    FlowRow(
+                        Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (r in roles) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = bg) {
+                                Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (r.color != 0) Color(0xFF000000 or r.color.toLong()) else OfflineGray))
+                                    Text(r.name, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
+                                }
                             }
                         }
                     }
                 }
             }
-            extras?.connections?.takeIf { it.isNotEmpty() }?.let { list ->
-                SheetLabelInline("Connections")
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column { ConnectionRows(list) }
-                }
-            }
-            memberSince(userId)?.let {
-                SheetLabelInline("Member since")
-                Text(it)
+            x?.connections?.takeIf { it.isNotEmpty() }?.let { list ->
+                ProfileCard(card, "Connections") { ConnectionRows(list) }
             }
             val mutual = d?.mutual.orEmpty().mapNotNull { (id, _) -> c.guild(id) }
             if (mutual.isNotEmpty()) {
-                SheetLabelInline("Servers you share (${mutual.size})")
-                for (mg in mutual.take(12)) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { nav.place = mg.id; nav.home(); onClose() }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconOrInitials(Cdn.guildIcon(mg), mg.name, 28.dp, RoundedCornerShape(8.dp))
-                        Text(mg.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                ProfileCard(card, "Servers you share · ${mutual.size}") {
+                    for (mg in mutual.take(12)) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { nav.place = mg.id; nav.home(); onClose() }.padding(horizontal = 18.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconOrInitials(Cdn.guildIcon(mg), mg.name, 34.dp, RoundedCornerShape(10.dp))
+                            Text(mg.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
+                        }
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
             }
-            if (!isMe) NoteField(c, userId)
-            if (!isMe && rel?.type != 2) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { confirmBlock = true }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+            if (!isMe) {
+                ProfileCard(card) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) { NoteField(c, userId) } }
             }
         }
     }

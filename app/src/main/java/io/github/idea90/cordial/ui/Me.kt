@@ -223,7 +223,7 @@ internal fun ConnectionRows(list: List<Connection>) {
 }
 
 @Composable
-private fun ProfileCard(color: Color, title: String? = null, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun ProfileCard(color: Color, title: String? = null, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Surface(
         color = color,
         shape = RoundedCornerShape(24.dp),
@@ -469,7 +469,7 @@ fun MyProfileScreen(c: DiscordClient) {
 }
 
 @Composable
-private fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -477,7 +477,7 @@ private fun GlassButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SquareButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+internal fun SquareButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
     Box(
         Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(color).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
