@@ -104,13 +104,21 @@ fun PluginPageScreen(c: DiscordClient, key: String) {
     val pageId = key.substringAfter('/', "")
     val plugin = c.prefs.plugins.all.firstOrNull { it.id == pluginId }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        BackBar(page?.title ?: plugin?.name ?: "Plugin", subtitle = plugin?.name?.takeIf { it != page?.title }, onBack = { nav.back() })
+        // Always says it's a plugin's page, so a plugin can't dress up as Librecord's own screens.
+        BackBar(page?.title ?: plugin?.name ?: "Plugin", subtitle = "Plugin page: " + (plugin?.name ?: pluginId), onBack = { nav.back() })
         when {
             plugin == null || !c.prefs.plugins.isOn(pluginId) -> CenterNote("This plugin is off.")
             page == null -> CenterNote("", loading = true)
             page.error != null -> CenterNote(page.error)
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(page.body) { el -> PluginElement(el, pluginId, pageId, page.version) }
+                item {
+                    Text(
+                        "This page is made by a plugin. Librecord never asks for your password or sign-in token on a plugin's page.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
             }
         }
     }

@@ -53,11 +53,19 @@ object Sandbox {
         override fun observeInstructionCount(cx: Context, instructionCount: Int) {
             val l = cx.getThreadLocal(Limits::class.java) as? Limits ?: return
             if (System.nanoTime() > l.deadline) throw PluginStopped("took too long")
+            // Rhino can't cap memory itself, so stop a script before it starves the app.
+            val rt = Runtime.getRuntime()
+            if (rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 0.8) {
+                System.gc()
+                if (rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 0.8) throw PluginStopped("used too much memory")
+            }
         }
 
         override fun hasFeature(cx: Context, featureIndex: Int): Boolean = when (featureIndex) {
             // Never let a script see or catch Java errors, or reach Java members.
             Context.FEATURE_ENHANCED_JAVA_ACCESS -> false
+            // No E4X (XML literals): less engine for a script to poke at.
+            Context.FEATURE_E4X -> false
             else -> super.hasFeature(cx, featureIndex)
         }
     }
@@ -94,8 +102,10 @@ object Sandbox {
         private val name: String,
         private val body: (args: List<Any?>, raw: Array<out Any?>) -> Any?,
     ) : BaseFunction(scope, ScriptableObject.getFunctionPrototype(scope)) {
-        override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>): Any? =
-            toJs(cx, scope, body(args.map { fromJs(it) }, args))
+        override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable?, args: Array<out Any?>): Any? {
+            val budget = IntArray(1)
+            return toJs(cx, scope, body(args.take(8).map { fromJs(it, 0, budget) }, args))
+        }
 
         override fun construct(cx: Context, scope: Scriptable, args: Array<out Any?>): Scriptable =
             throw PluginStopped("$name can't be used with new")
@@ -126,18 +136,29 @@ object Sandbox {
         else -> null
     }
 
-    /** JavaScript values to Kotlin: text, numbers, true/false, lists, maps, and functions kept as they are. */
-    fun fromJs(v: Any?, depth: Int = 0): Any? {
-        if (depth > 16) return null
+    /**
+     * JavaScript values to Kotlin: text, numbers, true/false, lists, maps, and functions kept as they are.
+     * [budget] counts values across one whole conversion, so a script can't make Librecord copy endlessly.
+     */
+    fun fromJs(v: Any?, depth: Int = 0, budget: IntArray = IntArray(1)): Any? {
+        if (depth > 16 || ++budget[0] > 50_000) return null
         return when (v) {
             null, is Undefined -> null
-            is CharSequence -> v.toString()
+            is CharSequence -> v.toString().let { if (it.length > 100_000) it.take(100_000) else it }
             is Number -> v.toDouble()
             is Boolean -> v
             is Function -> v
-            is NativeArray -> (0 until minOf(v.length, 10_000L).toInt()).map { fromJs(v.get(it, v), depth + 1) }
-            is NativeObject -> v.ids.filterIsInstance<String>().associateWith { fromJs(v.get(it, v), depth + 1) }
-            is Scriptable -> null
+            is NativeArray -> {
+                val n = minOf(v.length, 10_000L).toInt()
+                val out = ArrayList<Any?>(minOf(n, 1_000))
+                for (i in 0 until n) { if (budget[0] > 50_000) break; out.add(fromJs(v.get(i, v), depth + 1, budget)) }
+                out
+            }
+            is NativeObject -> {
+                val out = LinkedHashMap<String, Any?>()
+                for (k in v.ids.filterIsInstance<String>().take(1_000)) { if (budget[0] > 50_000) break; out[k] = fromJs(v.get(k, v), depth + 1, budget) }
+                out
+            }
             else -> null
         }
     }

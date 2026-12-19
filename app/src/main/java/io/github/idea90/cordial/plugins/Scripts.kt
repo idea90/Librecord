@@ -213,6 +213,16 @@ object Scripts {
             return Sandbox.fromJs(f.call(cx, s, s, args.map { Sandbox.toJs(cx, s, it) }.toTypedArray()))
         }
 
+        /** Text typed into a plugin's page goes to the plugin, unless it looks like a token. */
+        fun safeInput(v: Any?): Any? {
+            val t = v as? String ?: return v
+            if (c.containsSecret(t) || PluginFormat.looksLikeToken(t)) {
+                post { c.notice = "Librecord kept that from the plugin: never paste your sign-in token into a plugin." }
+                return ""
+            }
+            return t
+        }
+
         fun click(buttonId: String, channelId: String?, message: Message?, guildId: String?) {
             val f = clickHandlers[buttonId] ?: return
             exec { cx ->
@@ -269,7 +279,8 @@ object Scripts {
 
         fun pageAction(pageId: String, action: Int, value: Any?, redraw: Boolean) {
             val f = pageActions[pageId]?.get(action) ?: return
-            exec { cx -> call(cx, f, value) }
+            val v = safeInput(value)
+            exec { cx -> call(cx, f, v) }
             if (redraw) render(pageId)
         }
 
@@ -332,7 +343,8 @@ object Scripts {
 
                 fn("log") { a -> Scripts.log(id, a.joinToString(" ") { it.show() }.take(500)); null }
                 fn("toast") { a ->
-                    val t = a.firstOrNull().show().take(200)
+                    // Always says which plugin it's from, so a plugin can't pass itself off as Librecord.
+                    val t = h.plugin.name + ": " + a.firstOrNull().show().take(200)
                     if (h.limiter.allow("toast", 10, 60_000)) post { c.notice = t }
                     null
                 }
@@ -403,6 +415,9 @@ object Scripts {
                 ScriptableObject.putProperty(storage, "set", Sandbox.Fn(s, "set") { a, _ ->
                     val k = a.getOrNull(0) as? String
                     val v = a.getOrNull(1)
+                    if (v != null && (c.containsSecret(v.show()) || PluginFormat.looksLikeToken(v.show()))) {
+                        throw org.mozilla.javascript.EvaluatorException("That can't be saved: it looks like a sign-in token.")
+                    }
                     if (k != null && !h.storage.set(k, if (v == null) null else v.show())) {
                         throw org.mozilla.javascript.EvaluatorException("Storage is full (64 KB per plugin).")
                     }
@@ -461,7 +476,9 @@ object Scripts {
                     val ch = a.getOrNull(0) as? String ?: return@fn false
                     val text = (a.getOrNull(1) as? String)?.take(2000)?.ifBlank { null } ?: return@fn false
                     if (c.channel(ch) == null) return@fn false
-                    if (c.containsSecret(text)) throw org.mozilla.javascript.EvaluatorException("That message was blocked: it holds your sign-in token.")
+                    if (c.containsSecret(text) || PluginFormat.looksLikeToken(text)) {
+                        throw org.mozilla.javascript.EvaluatorException("That message was blocked: it holds a sign-in token.")
+                    }
                     if (!h.limiter.allow("send", 5, 60_000)) throw org.mozilla.javascript.EvaluatorException("A plugin can send 5 messages a minute.")
                     post { c.send(ch, text, null, emptyList()) }
                     true
@@ -504,7 +521,22 @@ object Scripts {
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+                // Only public internet addresses: no reaching the phone itself or your home network.
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> = publicOnly(hostname)
+                })
                 .build()
+        }
+
+        private fun publicOnly(host: String): List<java.net.InetAddress> {
+                    val all = okhttp3.Dns.SYSTEM.lookup(host)
+                    val ok = all.filter { a ->
+                        !(a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress ||
+                            (a is java.net.Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC) ||
+                            (a.address.size == 4 && (a.address[0].toInt() and 0xFF) == 100 && (a.address[1].toInt() and 0xC0) == 64))
+                    }
+                    if (ok.isEmpty()) throw java.net.UnknownHostException("$host isn't a public address")
+                    return ok
         }
         private val blockedHeaders = setOf("authorization", "cookie", "proxy-authorization", "host", "x-super-properties", "x-discord-locale")
 
@@ -518,14 +550,15 @@ object Scripts {
             if (!h.limiter.allow("fetch", 20, 60_000)) throw org.mozilla.javascript.EvaluatorException("A plugin can make 20 web requests a minute.")
             val method = (opts["method"] as? String)?.uppercase()?.takeIf { it in setOf("GET", "POST", "PUT", "DELETE") } ?: "GET"
             val body = (opts["body"] as? String)?.take(64 * 1024)
-            if (h.c.containsSecret(url) || (body != null && h.c.containsSecret(body))) {
+            if (h.c.containsSecret(url) || (body != null && h.c.containsSecret(body)) ||
+                PluginFormat.looksLikeToken(url) || (body != null && PluginFormat.looksLikeToken(body))) {
                 throw org.mozilla.javascript.EvaluatorException("That request was blocked: it holds your sign-in token.")
             }
             val rb = okhttp3.Request.Builder().url(u).header("User-Agent", "Librecord-plugin")
             (opts["headers"] as? Map<*, *>)?.entries?.take(20)?.forEach { (k, v) ->
                 val name = k.toString()
                 val value = v?.toString() ?: return@forEach
-                if (name.lowercase() in blockedHeaders || h.c.containsSecret(value)) return@forEach
+                if (name.lowercase() in blockedHeaders || h.c.containsSecret(value) || PluginFormat.looksLikeToken(value)) return@forEach
                 runCatching { rb.header(name, value.take(2000)) }
             }
             val media = ((opts["headers"] as? Map<*, *>)?.get("Content-Type") as? String ?: "text/plain; charset=utf-8")
