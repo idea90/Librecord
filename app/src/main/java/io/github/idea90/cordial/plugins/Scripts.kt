@@ -152,7 +152,7 @@ object Scripts {
         private val pageRenders = ConcurrentHashMap<String, Pair<String, Function>>()
         private val pageActions = ConcurrentHashMap<String, Map<Int, Function>>()
         private val storage = c.prefs.plugins.dataFor(id)
-        private val limiter = RateLimiter()
+        val limiter = RateLimiter()
         private var failures = 0
 
         fun start() {
@@ -345,7 +345,7 @@ object Scripts {
                     val slot = (o["slot"] as? String)?.takeIf { it in Slots.all } ?: Slots.HOME
                     val label = (o["label"] as? String)?.take(30)?.ifBlank { null } ?: throw org.mozilla.javascript.EvaluatorException("addButton needs a label.")
                     val f = o["onClick"] as? Function ?: throw org.mozilla.javascript.EvaluatorException("addButton needs an onClick function.")
-                    if (h.clickHandlers.size >= 12 && bid !in h.clickHandlers) throw org.mozilla.javascript.EvaluatorException("A plugin can add up to 12 buttons.")
+                    if (h.clickHandlers.size >= 12 && !h.clickHandlers.containsKey(bid)) throw org.mozilla.javascript.EvaluatorException("A plugin can add up to 12 buttons.")
                     h.clickHandlers[bid] = f
                     val b = PluginButton(id, bid, slot, label, o["icon"] as? String)
                     post { buttons.removeAll { it.pluginId == id && it.id == bid }; buttons.add(b) }
@@ -362,13 +362,13 @@ object Scripts {
                     val pid = (o["id"] as? String)?.take(40) ?: "main"
                     val title = (o["title"] as? String)?.take(40) ?: h.plugin.name
                     val f = o["render"] as? Function ?: throw org.mozilla.javascript.EvaluatorException("addPage needs a render function.")
-                    if (h.pageRenders.size >= 5 && pid !in h.pageRenders) throw org.mozilla.javascript.EvaluatorException("A plugin can have up to 5 pages.")
+                    if (h.pageRenders.size >= 5 && !h.pageRenders.containsKey(pid)) throw org.mozilla.javascript.EvaluatorException("A plugin can have up to 5 pages.")
                     h.pageRenders[pid] = title to f
                     null
                 }
                 fn("openPage") { a ->
                     val pid = a.firstOrNull() as? String ?: "main"
-                    if (pid in h.pageRenders) { h.render(pid); post { openPage?.invoke("$id/$pid") } }
+                    if (h.pageRenders.containsKey(pid)) { h.render(pid); post { openPage?.invoke("$id/$pid") } }
                     null
                 }
                 fn("refresh") { a ->
