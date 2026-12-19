@@ -28,7 +28,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.idea90.cordial.data.BuiltInThemes
 import io.github.idea90.cordial.data.Prefs
+import io.github.idea90.cordial.data.ThemeSpec
 
 val Blue = Color(0xFF3B82F6)
 
@@ -63,6 +65,8 @@ data class Look(
     val swipe: Boolean = true,
     val radius: Float = 1f,
     val quickReactions: List<String> = listOf("👍", "❤️", "😂", "😮", "😢", "🎉"),
+    /** A plugin hides the "is typing" line. */
+    val hideTyping: Boolean = false,
 )
 
 val LocalLook = staticCompositionLocalOf { Look() }
@@ -131,6 +135,71 @@ fun accentScheme(accent: Color, dark: Boolean, tint: Float): ColorScheme {
     }
 }
 
+/** Every full theme you can pick now: Librecord's own, then those from turned-on plugins. */
+fun availableThemes(prefs: Prefs): List<ThemeSpec> = BuiltInThemes.all + prefs.plugins.themes
+
+/** The full theme picked in Appearance, or null when colors come from the accent or the wallpaper. */
+fun pickedTheme(prefs: Prefs?): ThemeSpec? {
+    val id = prefs?.theme ?: return null
+    if (id == "blue" || id == "you") return null
+    return availableThemes(prefs).firstOrNull { it.id == id }
+}
+
+/** A whole color scheme from a theme. Colors it leaves out are worked out from the ones it gives. */
+fun themeScheme(t: ThemeSpec): ColorScheme {
+    fun c(v: Int) = Color(v)
+    val bg = c(t.background)
+    val dark = t.dark
+    val text = t.text?.let(::c) ?: if (dark) Color(0xFFE8EAF0) else Color(0xFF15181F)
+    val sub = t.subtext?.let(::c) ?: lerp(text, bg, 0.4f)
+    val card = t.card?.let(::c) ?: lerp(bg, text, if (dark) 0.08f else 0.06f)
+    val primary = c(t.primary)
+    val secondary = t.secondary?.let(::c) ?: lerp(primary, text, 0.35f)
+    val tertiary = t.tertiary?.let(::c) ?: lerp(primary, Color(0xFFF0B232), 0.5f)
+    val outline = t.outline?.let(::c) ?: lerp(card, text, 0.18f)
+    fun on(x: Color) = if (x.luminance() > 0.45f) Color(0xFF0B0F17) else Color.White
+    val deepest = if (dark) lerp(bg, Color.Black, 0.35f) else lerp(bg, Color.White, 0.6f)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = primary,
+        onPrimary = on(primary),
+        primaryContainer = lerp(bg, primary, 0.3f),
+        onPrimaryContainer = lerp(text, primary, 0.25f),
+        inversePrimary = lerp(primary, bg, 0.4f),
+        secondary = secondary,
+        onSecondary = on(secondary),
+        secondaryContainer = lerp(bg, secondary, 0.24f),
+        onSecondaryContainer = lerp(text, secondary, 0.2f),
+        tertiary = tertiary,
+        onTertiary = on(tertiary),
+        tertiaryContainer = lerp(bg, tertiary, 0.24f),
+        onTertiaryContainer = lerp(text, tertiary, 0.2f),
+        background = bg,
+        onBackground = text,
+        surface = bg,
+        onSurface = text,
+        surfaceVariant = card,
+        onSurfaceVariant = sub,
+        surfaceTint = primary,
+        inverseSurface = text,
+        inverseOnSurface = bg,
+        surfaceBright = lerp(card, text, 0.08f),
+        surfaceDim = deepest,
+        surfaceContainerLowest = deepest,
+        surfaceContainerLow = lerp(bg, card, 0.4f),
+        surfaceContainer = lerp(bg, card, 0.7f),
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = lerp(card, text, 0.06f),
+        outline = outline,
+        outlineVariant = lerp(card, outline, 0.5f),
+        error = if (dark) Color(0xFFF87171) else Color(0xFFDC2626),
+        onError = if (dark) Color(0xFF2A0A0A) else Color.White,
+        errorContainer = lerp(bg, Color(0xFFEF4444), 0.25f),
+        onErrorContainer = lerp(text, Color(0xFFEF4444), 0.3f),
+        scrim = Color.Black,
+    )
+}
+
 /** Pure black backgrounds for OLED screens, keeping the accent colors. */
 private fun ColorScheme.amoled(): ColorScheme = copy(
     background = Color.Black,
@@ -172,7 +241,7 @@ private fun shapes(r: Float) = Shapes(
 
 /** Whether the app is drawn dark with these settings. */
 @Composable
-fun isDark(prefs: Prefs?): Boolean = when (prefs?.themeMode) {
+fun isDark(prefs: Prefs?): Boolean = pickedTheme(prefs)?.dark ?: when (prefs?.themeMode) {
     "light" -> false
     "system" -> isSystemInDarkTheme()
     else -> true
@@ -182,35 +251,45 @@ fun isDark(prefs: Prefs?): Boolean = when (prefs?.themeMode) {
 fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = isDark(prefs)
+    val picked = pickedTheme(prefs)
     var scheme = when {
+        picked != null -> themeScheme(picked)
         prefs?.theme == "you" && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> accentScheme((prefs?.accent ?: 0x3B82F6).toAccentColor(), dark, prefs?.tint ?: 0.35f)
     }
     if (dark && prefs?.amoled == true) scheme = scheme.amoled()
-    val r = prefs?.roundness ?: 1f
-    val link = if (dark) lerp(scheme.primary, Color.White, 0.35f) else lerp(scheme.primary, Color.Black, 0.1f)
+    // Turned-on plugins win, then the theme's own style (when that's on), then your settings.
+    val over = prefs?.plugins?.look
+    val style = picked?.takeIf { prefs?.themeStyle != false }
+    val tweaks = prefs?.plugins?.tweaks
+    val r = over?.roundness ?: style?.roundness ?: prefs?.roundness ?: 1f
+    val link = picked?.link?.let { Color(it) }
+        ?: if (dark) lerp(scheme.primary, Color.White, 0.35f) else lerp(scheme.primary, Color.Black, 0.1f)
+    val mention = picked?.mention?.let { Color(it) }
+        ?: if (dark) lerp(scheme.primary, Color.White, 0.65f) else lerp(scheme.primary, Color.Black, 0.3f)
     val look = Look(
-        avatarShape = when (prefs?.avatarShape) {
+        avatarShape = when (over?.avatarShape ?: style?.avatarShape ?: prefs?.avatarShape) {
             "rounded" -> RoundedCornerShape(28)
             "square" -> RoundedCornerShape(12)
             else -> CircleShape
         },
-        avatarSize = (prefs?.avatarSize ?: 40).dp,
-        serverCorners = when (prefs?.serverShape) {
+        avatarSize = (over?.avatarSize ?: prefs?.avatarSize ?: 40).dp,
+        serverCorners = when (over?.serverShape ?: style?.serverShape ?: prefs?.serverShape) {
             "circle" -> 24.dp to 24.dp
             "rounded" -> 14.dp to 14.dp
             "square" -> 6.dp to 6.dp
             else -> 24.dp to 16.dp
         },
         link = link,
-        mentionText = if (dark) lerp(scheme.primary, Color.White, 0.65f) else lerp(scheme.primary, Color.Black, 0.3f),
-        bubbles = prefs?.messageStyle == "bubbles",
-        spacing = prefs?.spacing ?: 1f,
-        roleColors = prefs?.roleColors ?: true,
+        mentionText = mention,
+        bubbles = (over?.messageStyle ?: prefs?.messageStyle) == "bubbles",
+        spacing = over?.spacing ?: prefs?.spacing ?: 1f,
+        roleColors = (prefs?.roleColors ?: true) && tweaks?.plainNames != true,
         swipe = prefs?.swipeGestures ?: true,
         radius = r,
-        quickReactions = prefs?.quickReactions ?: Look().quickReactions,
+        quickReactions = prefs?.plugins?.reactions ?: prefs?.quickReactions ?: Look().quickReactions,
+        hideTyping = tweaks?.hideTyping == true,
     )
     Format.clockMode = prefs?.clock ?: "system"
     val activity = context as? androidx.activity.ComponentActivity
@@ -222,14 +301,14 @@ fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
     val base = LocalDensity.current
     val scale = prefs?.textScale ?: 1f
     // App size scales everything (spacing, icons and text) together; text size scales text on top.
-    val size = when (prefs?.uiSize) { "compact" -> 0.9f; "comfortable" -> 1.1f; else -> 1f }
+    val size = when (over?.uiSize ?: prefs?.uiSize) { "compact" -> 0.9f; "comfortable" -> 1.1f; else -> 1f }
     CompositionLocalProvider(
         LocalDensity provides Density(base.density * size, base.fontScale * scale),
         LocalLook provides look,
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = Typography().withFont(fontFamily(prefs?.font ?: "default")),
+            typography = Typography().withFont(fontFamily(over?.font ?: style?.font ?: prefs?.font ?: "default")),
             shapes = shapes(r),
         ) {
             // Screens that paint their own background (not a Surface) would otherwise get black text.

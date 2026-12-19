@@ -66,9 +66,35 @@ fun AppearanceScreen(c: DiscordClient) {
             TextButton(onClick = { confirmReset = true }) { Text("Reset") }
         }
         Preview(c)
+        val picked = pickedTheme(p)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item { PluginsNote(c) }
             item { SettingsGroup("Theme") {
             run {
+                Block("Themes") {
+                    Text(
+                        "Whole color themes, some with their own font and shapes. Plugins can add more.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ThemeGallery(c)
+                    TextButton(onClick = { nav.push("plugins") }) { Text("Get more themes with Plugins") }
+                }
+            }
+            if (picked != null) run {
+                val hasStyle = picked.font != null || picked.roundness != null || picked.avatarShape != null || picked.serverShape != null
+                Block("Mode") {
+                    Text(
+                        if (picked.dark) "${picked.name} is a dark theme." else "${picked.name} is a light theme.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (hasStyle) GroupSwitch(
+                    "Use the theme's font and shapes",
+                    "Off keeps your own font, roundness and shapes with these colors.",
+                    p.themeStyle,
+                ) { p.setThemeStyle(it) }
+            } else run {
                 Choice(
                     "Mode", p.themeMode,
                     listOf("dark" to "Dark", "light" to "Light", "system" to "Follow phone"),
@@ -78,7 +104,7 @@ fun AppearanceScreen(c: DiscordClient) {
                 Block("Accent color") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for ((name, rgb) in AccentPresets) {
-                            Swatch(rgb.toAccentColor(), name, selected = p.theme != "you" && p.accent == rgb) {
+                            Swatch(rgb.toAccentColor(), name, selected = picked == null && p.theme != "you" && p.accent == rgb) {
                                 p.setTheme("blue"); p.setAccent(rgb)
                             }
                         }
@@ -94,7 +120,7 @@ fun AppearanceScreen(c: DiscordClient) {
                     }
                 }
             }
-            if (p.theme != "you") run {
+            if (picked == null && p.theme != "you") run {
                 val hsv = remember(p.accent) {
                     FloatArray(3).also { android.graphics.Color.colorToHSV(p.accent or 0xFF000000.toInt(), it) }
                 }
@@ -113,7 +139,7 @@ fun AppearanceScreen(c: DiscordClient) {
                     })
                 }
             }
-            if (p.theme != "you") run {
+            if (picked == null && p.theme != "you") run {
                 Block("Background tint: ${(p.tint * 100).toInt()}%") {
                     Text(
                         "How much the accent color shows in backgrounds and cards.",

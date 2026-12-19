@@ -26,13 +26,23 @@ class Prefs(context: Context) {
         else -> false
     }
 
+    /** Plugins: themes, looks, shortcuts and tweaks from small JSON files. */
+    val plugins = PluginStore(app)
+
     var notifications by mutableStateOf(sp.getBoolean("notifications", true))
         private set
     var notifySound by mutableStateOf(sp.getBoolean("notify_sound", true))
         private set
-    /** "blue" for Librecord's blue, "you" for Material You colors from the wallpaper. */
+    /**
+     * "blue" for colors grown from the accent, "you" for Material You colors from the wallpaper,
+     * or the id of a full theme (Librecord's own, or "plugin-id/theme-id" from a plugin).
+     */
     var theme by mutableStateOf(sp.getString("theme", "blue") ?: "blue")
         private set
+    /** Use the font and shapes that come with a full theme. */
+    var themeStyle by mutableStateOf(sp.getBoolean("theme_style", true))
+        private set
+    @JvmName("changeThemeStyle") fun setThemeStyle(v: Boolean) { themeStyle = v; sp.edit().putBoolean("theme_style", v).apply() }
     var amoled by mutableStateOf(sp.getBoolean("amoled", false))
         private set
     var textScale by mutableFloatStateOf(sp.getFloat("text_scale", 1f))
@@ -48,7 +58,8 @@ class Prefs(context: Context) {
     /** cozy, compact or bubbles. */
     var messageStyle by mutableStateOf(sp.getString("message_style", null) ?: if (sp.getBoolean("compact", false)) "compact" else "cozy")
         private set
-    val compact: Boolean get() = messageStyle == "compact"
+    /** Compact layout, from your setting or a turned-on plugin. */
+    val compact: Boolean get() = (plugins.look.messageStyle ?: messageStyle) == "compact"
     /** dark, light or system. */
     var themeMode by mutableStateOf(sp.getString("theme_mode", "dark") ?: "dark")
         private set
@@ -289,11 +300,12 @@ class Prefs(context: Context) {
             for (k in listOf(
                 "theme", "theme_mode", "accent", "tint", "roundness", "font", "avatar_shape", "avatar_size",
                 "server_shape", "spacing", "role_colors", "clock", "message_style", "compact", "amoled", "text_scale", "ui_size",
+                "theme_style",
             )) remove(k)
         }.apply()
         theme = "blue"; themeMode = "dark"; accent = 0x3B82F6; tint = 0.35f; roundness = 1f; font = "default"
         avatarShape = "circle"; avatarSize = 40; serverShape = "morph"; spacing = 1f; roleColors = true
-        clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f; uiSize = "default"
+        clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f; uiSize = "default"; themeStyle = true
     }
     @JvmName("changeSendTyping") fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
     @JvmName("changeShowEmbeds") fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }
