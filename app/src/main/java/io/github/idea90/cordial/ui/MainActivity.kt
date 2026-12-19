@@ -257,6 +257,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route.startsWith("media/") -> MediaScreen(c, arg)
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
+            route == "plugins" -> PluginsScreen(c)
             route == "account" -> AccountScreen(c)
             route == "privacy" -> PrivacyScreen(c)
             route == "devices" -> DevicesScreen(c)

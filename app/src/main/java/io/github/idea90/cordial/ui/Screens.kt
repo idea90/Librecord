@@ -795,6 +795,14 @@ fun SettingsScreen(c: DiscordClient) {
             item {
                 SettingsGroup("Look and feel") {
                     NiceRow(Icons2.Palette, "Appearance", "Theme, accent colour, font, layout and shapes.", SetTone.Tertiary) { nav.push("appearance") }
+                    run {
+                        val on = p.plugins.active.size
+                        NiceRow(
+                            Icons2.Extension, "Plugins",
+                            if (on == 0) "Add themes, looks and text shortcuts without changing the app." else "$on on. Themes, looks and text shortcuts.",
+                            SetTone.Tertiary,
+                        ) { nav.push("plugins") }
+                    }
                     NiceSwitch(Icons2.Link, "Link previews", "Embeds, YouTube videos and link cards.", p.showEmbeds, SetTone.Tertiary) { p.setShowEmbeds(it) }
                     NiceSwitch(Icons2.Gif, "Play GIFs", "GIFs, animated emoji and stickers play on their own.", p.autoplayGifs, SetTone.Tertiary) {
                         p.setAutoplayGifs(it)

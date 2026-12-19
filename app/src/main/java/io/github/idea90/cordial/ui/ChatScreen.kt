@@ -552,7 +552,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
             ) {
-            TypingLine(c, channelId)
+            if (!LocalLook.current.hideTyping) TypingLine(c, channelId)
             if (channel != null && channel.slowmode > 0 && !c.can(channel, Permissions.MANAGE_MESSAGES)) {
                 SlowmodeLine(channel.slowmode, slowUntil)
             }
@@ -624,6 +624,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         // "@silent" at the start sends without notifying anyone, as in Discord.
                         var silent = silentSend
                         if (e == null) SILENT_PREFIX.find(raw)?.let { raw = raw.substring(it.range.last + 1).trim(); silent = true }
+                        // Text shortcuts from turned-on plugins, like :shrug:.
+                        raw = io.github.idea90.cordial.data.PluginFormat.applyReplacements(raw, c.prefs.plugins.replacements)
                         val body = resolveMentions(c, channel, raw)
                         if (e != null) {
                             if (body.isNotEmpty() && body != e.content) c.edit(e, body)
