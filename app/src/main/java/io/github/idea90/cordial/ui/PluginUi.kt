@@ -73,23 +73,33 @@ internal fun pluginIcon(name: String?): ImageVector = when (name?.lowercase()) {
     else -> Icons2.Extension
 }
 
-/** A row of buttons plugins put in [slot]. Shows nothing when there are none. */
+/**
+ * Home-screen plugin buttons for a header row: one or two show as icons beside the header's own
+ * buttons, more fold into one plugin menu. Shows nothing when no plugin added any.
+ */
 @Composable
-internal fun PluginButtonsRow(c: DiscordClient, slot: String, channelId: String? = null, guildId: String? = null) {
-    val list = Scripts.buttons.filter { it.slot == slot }
+internal fun PluginHeaderButtons(c: DiscordClient) {
+    val list = Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.HOME }
     if (list.isEmpty()) return
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    if (list.size <= 2) {
         for (b in list) {
-            AssistChip(
-                onClick = { Scripts.click(b, channelId, null, guildId) },
-                label = { Text(b.label) },
-                leadingIcon = { Icon(pluginIcon(b.icon), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                border = null,
-            )
+            androidx.compose.material3.IconButton(onClick = { Scripts.click(b, null, null, null) }) {
+                Icon(pluginIcon(b.icon), contentDescription = b.label)
+            }
+        }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        androidx.compose.material3.IconButton(onClick = { open = true }) { Icon(Icons2.Extension, contentDescription = "Plugin buttons") }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (b in list) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(b.label) },
+                    leadingIcon = { Icon(pluginIcon(b.icon), contentDescription = null) },
+                    onClick = { open = false; Scripts.click(b, null, null, null) },
+                )
+            }
         }
     }
 }

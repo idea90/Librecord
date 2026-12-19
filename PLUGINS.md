@@ -30,7 +30,7 @@ which people see before they add the plugin.
 
 | Call | Needs |
 | --- | --- |
-| `lc.addButton({ id, slot, label, icon, onClick })`: slots `home`, `chat` (gets `{ channelId, guildId }`), `message` (gets `{ message }`) | nothing |
+| `lc.addButton({ id, slot, label, icon, onClick })`: slots `home` (icons beside the home screen's header, or one plugin menu when there are 3 or more), `chat` (in a chat's ⋮ menu; gets `{ channelId, guildId }`), `message` (in a message's menu; gets `{ message }`) | nothing |
 | `lc.addPage({ id, title, render })`, `lc.openPage(id)`, `lc.refresh()` | nothing |
 | `lc.toast(text)`, `lc.log(...)`, `lc.me()`, `lc.openChannel(id)`, `lc.setTimeout(fn, ms)` | nothing |
 | `lc.storage.get(key)`, `lc.storage.set(key, text)`, `lc.storage.keys()` (64 KB per plugin) | nothing |

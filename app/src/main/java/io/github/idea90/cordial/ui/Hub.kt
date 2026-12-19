@@ -314,7 +314,6 @@ fun HubHome(c: DiscordClient) {
                     contentPadding = PaddingValues(bottom = 104.dp + with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }),
                 ) {
                     item(key = "header") { HubHeader(c, nav, onAccount = { nav.push("me") }) }
-                    item(key = "pluginButtons") { PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.HOME) }
                     item(key = "serversTitle") { HubSection("Servers", action = "All ${c.guilds.size}") { nav.push("servers") } }
                     if (servers.isEmpty()) item(key = "noServers") {
                         Text("You're not in any servers yet.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -419,6 +418,10 @@ private fun HubHeader(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
                 HubChip("Mentions", mentions, Shapes2.Sunny, Color(0xFF6A2A40), Icons2.At) { nav.push("mentions") }
                 HubChip("Friends", requests, Shapes2.Clover, Color(0xFF1F5A53), Icons2.People) { nav.push("friends") }
                 HubChip("Saved", saved, Shapes2.Squircle, Color(0xFF6B4F1D), Icons2.Bookmark) { nav.push("saved") }
+                // Plugin buttons sit with the other shortcuts.
+                for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.HOME }) {
+                    HubChip(b.label, 0, Shapes2.Squircle, Color(0xFF2B3F6B), pluginIcon(b.icon)) { io.github.idea90.cordial.plugins.Scripts.click(b, null, null, null) }
+                }
             }
         }
     }

@@ -108,7 +108,6 @@ fun BrowseScreen(c: DiscordClient) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
-            PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.HOME)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (c.ready) ServerRail(c, nav, onGuildMenu = { guildMenu = it }, onJoin = { joinDialog = true })
                 else Spacer(Modifier.width(72.dp))
@@ -263,6 +262,7 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    PluginHeaderButtons(c)
                     IconButton(onClick = { nav.push("friends") }) {
                         BadgedBox(badge = { if (incoming > 0) Badge { Text(incoming.toString()) } }) {
                             Icon(Icons2.People, contentDescription = "Friends")
@@ -710,6 +710,7 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
         )
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PanelSearch(Modifier.weight(1f), "Search", onClick = { nav.push("search/${g.id}") })
+            PluginHeaderButtons(c)
             IconButton(onClick = { nav.serverInfo = g.id }) { Icon(Icons2.PersonAdd, contentDescription = "Invite people") }
         }
     }

@@ -265,6 +265,10 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (!voice) SheetItem("Mark as read") { c.markAllRead(listOf(ch) + if (ch.isDm) emptyList() else c.threadsOf(ch)); onClose() }
+        // Buttons plugins added for chats.
+        for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.CHAT }) {
+            SheetItem(b.label, pluginIcon(b.icon)) { io.github.idea90.cordial.plugins.Scripts.click(b, ch.id, null, ch.guildId); onClose() }
+        }
         if (ch.messageRequest || ch.spam) {
             SheetItem("Accept message request", Icons2.Mail) { c.acceptRequest(ch); onClose() }
             SheetItem("Ignore message request", color = MaterialTheme.colorScheme.error) { c.rejectRequest(ch); onClose() }

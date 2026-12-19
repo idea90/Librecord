@@ -552,7 +552,6 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
             ) {
-            PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.CHAT, channelId = channelId, guildId = channel?.guildId)
             if (!LocalLook.current.hideTyping) TypingLine(c, channelId)
             if (channel != null && channel.slowmode > 0 && !c.can(channel, Permissions.MANAGE_MESSAGES)) {
                 SlowmodeLine(channel.slowmode, slowUntil)
