@@ -35,10 +35,16 @@ which people see before they add the plugin.
 | `lc.toast(text)`, `lc.log(...)`, `lc.me()`, `lc.openChannel(id)`, `lc.setTimeout(fn, ms)` | nothing |
 | `lc.storage.get(key)`, `lc.storage.set(key, text)`, `lc.storage.keys()` (64 KB per plugin) | nothing |
 | `lc.guilds()`, `lc.channels(guildId)`, `lc.dms()`, `lc.unread()`, `lc.messages(channelId)`, `lc.on('message', fn)` | `messages.read` |
-| `lc.markRead(channelId)`, `lc.markAllRead(guildId?)` | `read_state` |
+| `lc.markRead(channelId)`, `lc.markChannelsRead([ids])`, `lc.markAllRead(guildId?)` | `read_state` |
 | `lc.send(channelId, text)` (5 a minute) | `messages.send` |
 | `lc.on('send', function (text, channelId) { return newText; })` | `composer` |
 | `lc.fetch(url, { method, headers, body })` gives `{ status, ok, text }` | each website listed in `"network"` |
+
+Messages look like `{ id, channelId, guildId, content, timestamp, author: { id, name, username, bot }, mine, pingsMe,
+mentionsYou, mentionsEveryone, attachments }`. `pingsMe` is true when it pings you the way Librecord's mention badges count it:
+by name, a reply ping, @everyone or one of your roles.
+
+`lc.channels(guildId)` includes threads, with `thread: true`, and each chat has `unread`, `mentions` and `muted`.
 
 A page's `render` returns a list of parts that Librecord draws itself:
 `{ type: 'text', text, style: 'title' | 'heading' | 'body' | 'small' | 'muted' }`,

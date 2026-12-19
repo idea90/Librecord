@@ -1435,7 +1435,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         else -> "$what. Check your connection."
     }
 
-    private fun isMentioned(m: Message, c: Channel?): Boolean {
+    /** True when [m] pings you: by name, a reply ping, @everyone or one of your roles (unless the server mutes those). */
+    fun isMentioned(m: Message, c: Channel?): Boolean {
         val myId = me?.id ?: return false
         if (m.mentions.any { it.id == myId }) return true
         val gid = c?.guildId ?: m.guildId ?: return false

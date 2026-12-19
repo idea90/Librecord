@@ -141,4 +141,11 @@ class PluginsTest {
         assertFalse(PluginFormat.looksLikeToken("lc.markAllRead();"))
         assertEquals("hi [hidden]", PluginFormat.redactTokens("hi $fake"))
     }
+
+    @Test fun clearPingsSampleParses() {
+        val text = javaClass.getResource("/clear-pings.js")?.readText() ?: return
+        val p = PluginFormat.parse(text)
+        assertEquals("clear-pings", p.id)
+        assertEquals(setOf("messages.read", "read_state"), p.permissions)
+    }
 }

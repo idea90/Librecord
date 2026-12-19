@@ -323,6 +323,10 @@ object Scripts {
             "timestamp" to m.timestamp,
             "author" to mapOf("id" to m.author.id, "name" to m.author.displayName, "username" to m.author.username, "bot" to m.author.bot),
             "mine" to (m.author.id == c.me?.id),
+            // Whether it pings you, worked out by Librecord the same way as its mention badges.
+            "pingsMe" to (m.author.id != c.me?.id && c.isMentioned(m, c.channel(m.channelId))),
+            "mentionsYou" to (c.me?.id?.let { me -> m.mentions.any { it.id == me } } == true),
+            "mentionsEveryone" to m.mentionEveryone,
             "attachments" to m.attachments.size,
         )
 
@@ -441,7 +445,9 @@ object Scripts {
                 fn("channels") { a ->
                     need(PluginPermission.READ_MESSAGES, "channels()")
                     val g = c.guild(a.firstOrNull() as? String) ?: return@fn emptyList<Any>()
-                    c.visibleChannels(g).map { ch -> channelData(ch) }
+                    val vis = c.visibleChannels(g)
+                    val ids = vis.map { it.id }.toSet()
+                    (vis + g.threads.filter { it.parentId in ids }).map { ch -> channelData(ch) }
                 }
                 fn("dms") { _ ->
                     need(PluginPermission.READ_MESSAGES, "dms()")
@@ -465,6 +471,15 @@ object Scripts {
                     if (!h.limiter.allow("ack", 30, 60_000)) throw org.mozilla.javascript.EvaluatorException("Too many read marks. Wait a minute.")
                     post { c.markAllRead(listOf(ch)) }
                     true
+                }
+                fn("markChannelsRead") { a ->
+                    need(PluginPermission.READ_STATE, "markChannelsRead()")
+                    val ids = (a.firstOrNull() as? List<*>)?.filterIsInstance<String>()?.distinct()?.take(1_000) ?: return@fn 0
+                    if (!h.limiter.allow("ackAll", 3, 30_000)) throw org.mozilla.javascript.EvaluatorException("Wait a few seconds before marking lots of chats read again.")
+                    val chans = ids.mapNotNull { c.channel(it) }
+                    // One request per 100 chats, the way Discord's own "mark as read" does it.
+                    post { c.markAllRead(chans) }
+                    chans.size
                 }
                 fn("markAllRead") { a ->
                     need(PluginPermission.READ_STATE, "markAllRead()")
@@ -501,7 +516,7 @@ object Scripts {
             }
 
             private fun channelData(ch: io.github.idea90.cordial.data.Channel): Map<String, Any?> = mapOf(
-                "id" to ch.id, "guildId" to ch.guildId, "name" to ch.title, "type" to ch.type,
+                "id" to ch.id, "guildId" to ch.guildId, "name" to ch.title, "type" to ch.type, "thread" to ch.isThread,
                 "unread" to h.c.isUnread(ch), "mentions" to h.c.mentions(ch), "muted" to h.c.isChannelMuted(ch),
             )
         }

@@ -117,7 +117,8 @@ fun PluginsScreen(c: DiscordClient) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("From a file") }, onClick = {
                         menu = false
-                        pick.launch(arrayOf("application/json", "text/plain", "application/javascript", "text/javascript", "application/x-javascript", "application/octet-stream"))
+                        // Any file: phones label .js and .json files differently, and Librecord checks the file itself.
+                        pick.launch(arrayOf("*/*"))
                     })
                     DropdownMenuItem(text = { Text("Paste the text") }, onClick = { menu = false; pasting = true })
                 }
@@ -454,7 +455,7 @@ private fun FormatHelp(c: DiscordClient, onClose: () -> Unit) {
                     "Always allowed: lc.addButton (slots home, chat, message), lc.addPage and lc.openPage (text, button, switch, input, row, card, divider), " +
                         "lc.toast, lc.log, lc.storage, lc.setTimeout, lc.openChannel, lc.me.\n" +
                         "messages.read: lc.guilds, lc.channels, lc.dms, lc.unread, lc.messages, lc.on('message').\n" +
-                        "read_state: lc.markRead, lc.markAllRead.\nmessages.send: lc.send (5 a minute).\n" +
+                        "read_state: lc.markRead, lc.markChannelsRead, lc.markAllRead.\nmessages.send: lc.send (5 a minute).\n" +
                         "composer: lc.on('send') to change what you send.\nnetwork: lc.fetch, only to the websites you list.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
