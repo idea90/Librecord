@@ -43,6 +43,85 @@ object BuiltInThemes {
 object BuiltInPlugins {
     private val sources = listOf(
         """
+        /* @librecord {
+          "librecord": 1,
+          "id": "librecord.read-all",
+          "name": "Read all",
+          "author": "Librecord",
+          "version": "1.0",
+          "description": "Adds a Read all button to the home screen that marks every server and DM as read, and a Read server button in chats.",
+          "permissions": ["read_state"]
+        } */
+        lc.addButton({
+          id: 'read-all', slot: 'home', label: 'Read all', icon: 'check',
+          onClick: function () {
+            var n = lc.markAllRead();
+            lc.toast(n === 0 ? 'Nothing unread.' : 'Marked ' + n + (n === 1 ? ' chat' : ' chats') + ' as read.');
+          }
+        });
+        lc.addButton({
+          id: 'read-here', slot: 'chat', label: 'Read server', icon: 'check',
+          onClick: function (ctx) {
+            if (ctx.guildId) {
+              var n = lc.markAllRead(ctx.guildId);
+              lc.toast(n === 0 ? 'Nothing unread here.' : 'Marked ' + n + ' channels as read.');
+            } else {
+              lc.markRead(ctx.channelId);
+              lc.toast('Marked as read.');
+            }
+          }
+        });
+        """,
+        """
+        /* @librecord {
+          "librecord": 1,
+          "id": "librecord.notes",
+          "name": "Quick notes",
+          "author": "Librecord",
+          "version": "1.0",
+          "description": "A notes page of its own. Add notes there, or save any message to it from the message menu. Notes stay on this phone.",
+          "permissions": ["messages.read"]
+        } */
+        function notes() {
+          try { return JSON.parse(lc.storage.get('notes') || '[]'); } catch (e) { return []; }
+        }
+        function save(list) { lc.storage.set('notes', JSON.stringify(list.slice(0, 200))); }
+        var draft = '';
+        lc.addPage({
+          id: 'main', title: 'Quick notes',
+          render: function () {
+            var list = notes();
+            var cards = list.map(function (n, i) {
+              return { type: 'card', children: [
+                { type: 'text', text: n.text },
+                { type: 'row', children: [
+                  { type: 'text', text: n.from ? 'From ' + n.from : 'Your note', style: 'muted' },
+                  { type: 'button', label: 'Delete', style: 'text', onClick: function () { var l = notes(); l.splice(i, 1); save(l); } }
+                ] }
+              ] };
+            });
+            return [
+              { type: 'input', key: 'draft', label: 'New note', value: draft, multiline: true, onChange: function (v) { draft = v; } },
+              { type: 'button', label: 'Add note', style: 'primary', onClick: function () {
+                  if (draft.trim()) { var l = notes(); l.unshift({ text: draft.trim() }); save(l); draft = ''; }
+              } },
+              { type: 'divider' }
+            ].concat(cards.length ? cards : [{ type: 'text', text: 'No notes yet.', style: 'muted' }]);
+          }
+        });
+        lc.addButton({ id: 'open', slot: 'home', label: 'Notes', icon: 'note', onClick: function () { lc.openPage('main'); } });
+        lc.addButton({
+          id: 'save', slot: 'message', label: 'Add to Quick notes', icon: 'note',
+          onClick: function (ctx) {
+            if (!ctx.message) return;
+            var l = notes();
+            l.unshift({ text: ctx.message.content || '(no text)', from: ctx.message.author ? ctx.message.author.name : '' });
+            save(l);
+            lc.toast('Added to Quick notes.');
+          }
+        });
+        """,
+        """
         {
           "librecord": 1,
           "id": "librecord.text-shortcuts",

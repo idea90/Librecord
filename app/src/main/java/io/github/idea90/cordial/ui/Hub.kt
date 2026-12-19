@@ -314,6 +314,7 @@ fun HubHome(c: DiscordClient) {
                     contentPadding = PaddingValues(bottom = 104.dp + with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }),
                 ) {
                     item(key = "header") { HubHeader(c, nav, onAccount = { nav.push("me") }) }
+                    item(key = "pluginButtons") { PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.HOME) }
                     item(key = "serversTitle") { HubSection("Servers", action = "All ${c.guilds.size}") { nav.push("servers") } }
                     if (servers.isEmpty()) item(key = "noServers") {
                         Text("You're not in any servers yet.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

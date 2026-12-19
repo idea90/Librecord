@@ -63,6 +63,14 @@ class DiscordClient(context: Context, val userAgent: String) {
         private set
     /** A short message for the user, shown once and then cleared by the UI. */
     var notice by mutableStateOf<String?>(null)
+    /** Tells running plugins about each new message. Plugins never get the client or the token itself. */
+    var onPluginMessage: ((Message) -> Unit)? = null
+
+    /** True when [text] holds the sign-in token of any account on this phone. Used to block plugins from leaking one. */
+    fun containsSecret(text: String): Boolean {
+        val secrets = (listOfNotNull(token) + accounts.map { it.token }).filter { it.length >= 20 }
+        return secrets.any { text.contains(it) }
+    }
     /** True while the sign-in screen is open to add another account. */
     var addingAccount by mutableStateOf(false)
 
@@ -2034,6 +2042,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
         typing[m.channelId]?.let { list -> typing[m.channelId] = list.filter { it.userId != m.author.id } }
         upsert(m)
+        runCatching { onPluginMessage?.invoke(m) }
         val ch = channel(m.channelId)
         val onScreen = visible && m.channelId == openChannelId
         if (onScreen) markRead(m.channelId)

@@ -12,7 +12,7 @@ A Discord client for Android with its own look: flat, dark and blue, built with 
 - Markdown: bold, italic, underline, strike, spoilers, code, code blocks, quotes, headings, links, mentions and custom emoji.
 - Images, files, link embeds and a zoomable image viewer.
 - 16 full themes (Aurora, Neon Nights, Terminal, Paper, Sakura and more), some with their own font and shapes.
-- Plugins: small JSON files that add themes, change the look, swap quick reactions and add text shortcuts, without changing the app. See [PLUGINS.md](PLUGINS.md).
+- Plugins: themes, looks and text shortcuts, plus sandboxed JavaScript plugins that add their own buttons, pages and tools (like Read all), without ever seeing your token. See [PLUGINS.md](PLUGINS.md).
 
 Not yet: voice, push notifications (needs a background connection, since there are no Google services), threads and forums, sending custom emoji, member list.
 

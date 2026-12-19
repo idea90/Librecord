@@ -76,6 +76,10 @@ fun PluginsScreen(c: DiscordClient) {
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Plugin?>(null) }
     var help by remember { mutableStateOf(false) }
+    var confirmOn by remember { mutableStateOf<Plugin?>(null) }
+    fun toggle(p: Plugin, on: Boolean) {
+        if (on && p.hasScript && (p.permissions.isNotEmpty() || p.network.isNotEmpty())) confirmOn = p else store.setOn(p.id, on)
+    }
     val scheme = MaterialTheme.colorScheme
     val dark = isDark(c.prefs)
 
@@ -102,7 +106,7 @@ fun PluginsScreen(c: DiscordClient) {
                     }
                 }.getOrNull()
             }
-            if (text == null) error = "That file couldn't be read, or it's bigger than 64 KB." else installText(text)
+            if (text == null) error = "That file couldn't be read, or it's bigger than 256 KB." else installText(text)
         }
     }
 
@@ -113,7 +117,7 @@ fun PluginsScreen(c: DiscordClient) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("From a file") }, onClick = {
                         menu = false
-                        pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        pick.launch(arrayOf("application/json", "text/plain", "application/javascript", "text/javascript", "application/x-javascript", "application/octet-stream"))
                     })
                     DropdownMenuItem(text = { Text("Paste the text") }, onClick = { menu = false; pasting = true })
                 }
@@ -132,14 +136,27 @@ fun PluginsScreen(c: DiscordClient) {
                         Text("Change Librecord without changing the app", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Plugins are small files that add themes, change the look, swap your quick reactions and add text shortcuts. " +
-                                "They're only settings: a plugin can't run code, go online or see your account.",
+                            "Plugins add themes, looks, text shortcuts, and with a script, their own buttons, pages and tools. " +
+                                "Scripts run in a locked box: they only get what you allow, and never your sign-in token.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { help = true }) { Text("Make your own") }
                             TextButton(onClick = { shareText(context, "My Librecord look", myLookPlugin(c, scheme, dark)) }) { Text("Share my look") }
                         }
+                    }
+                }
+            }
+            io.github.idea90.cordial.plugins.Scripts.engineProblem.value?.let { problem ->
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            "Script plugins can't run on this phone ($problem). Settings-only plugins still work.",
+                            color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(14.dp),
+                        )
                     }
                 }
             }
@@ -153,12 +170,12 @@ fun PluginsScreen(c: DiscordClient) {
                             )
                         }
                     }
-                    for (p in yours) PluginRow(p, store.isOn(p.id), onToggle = { store.setOn(p.id, it) }) { open = p }
+                    for (p in yours) PluginRow(p, store.isOn(p.id), onToggle = { toggle(p, it) }) { open = p }
                 }
             }
             item {
                 SettingsGroup("Comes with Librecord") {
-                    for (p in builtIn) PluginRow(p, store.isOn(p.id), onToggle = { store.setOn(p.id, it) }) { open = p }
+                    for (p in builtIn) PluginRow(p, store.isOn(p.id), onToggle = { toggle(p, it) }) { open = p }
                 }
             }
             item {
@@ -201,14 +218,20 @@ fun PluginsScreen(c: DiscordClient) {
         val replacing = store.all.any { it.id == p.id && !it.builtIn }
         AlertDialog(
             onDismissRequest = { review = null },
-            title = { Text("Add ${p.name}?") },
+            title = { Text("Are you sure you want to add this?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val by = listOfNotNull(p.author.ifEmpty { null }?.let { "by $it" }, p.version.ifEmpty { null }?.let { "version $it" })
                     if (by.isNotEmpty()) Text(by.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (p.description.isNotEmpty()) Text(p.description)
-                    Text("What it does", fontWeight = FontWeight.SemiBold)
-                    Text(p.summary(), style = MaterialTheme.typography.bodyMedium)
+                    if (io.github.idea90.cordial.data.PluginFormat.looksLikeToken(text)) {
+                        WarningBox(
+                            "This file has something in it that looks like a Discord sign-in token. Someone may be trying to trick you. " +
+                                "Don't add it unless you made it yourself, and never share your own token."
+                        )
+                    }
+                    PluginPowers(p)
                     if (p.replacements.isNotEmpty()) {
                         for ((from, to) in p.replacements.sortedBy { it.first }) {
                             Text("$from → $to", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -216,7 +239,8 @@ fun PluginsScreen(c: DiscordClient) {
                     }
                     if (replacing) Text("It replaces the plugin with the same id that you already have.", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Plugins are only settings. This one can't run code, go online, or see your messages or your Discord sign-in.",
+                        if (p.hasScript) "Only add plugins from people you trust. Whatever it can do, it can never see your Discord sign-in token, your files or other apps."
+                        else "This plugin is only settings: it can't run code, go online, or see your messages or your Discord sign-in.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -233,13 +257,51 @@ fun PluginsScreen(c: DiscordClient) {
                         error = "That plugin couldn't be saved."
                     }
                     review = null
-                }) { Text("Add") }
+                }) { Text(if (p.hasScript) "Add anyway" else "Add") }
             },
             dismissButton = { TextButton(onClick = { review = null }) { Text("Cancel") } },
         )
     }
+    confirmOn?.let { p ->
+        AlertDialog(
+            onDismissRequest = { confirmOn = null },
+            title = { Text("Turn on ${p.name}?") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PluginPowers(p) } },
+            confirmButton = { TextButton(onClick = { store.setOn(p.id, true); confirmOn = null }) { Text("Turn on") } },
+            dismissButton = { TextButton(onClick = { confirmOn = null }) { Text("Cancel") } },
+        )
+    }
     open?.let { p -> PluginDetails(c, p) { open = null } }
     if (help) FormatHelp(c) { help = false }
+}
+
+/** What a plugin can do, in plain words: always the token line, then each permission. */
+@Composable
+private fun PluginPowers(p: Plugin) {
+    Text("What it can do", fontWeight = FontWeight.SemiBold)
+    Text(p.summary(), style = MaterialTheme.typography.bodyMedium)
+    if (p.hasScript) {
+        val lines = buildList {
+            add("Add buttons and pages to Librecord, and keep its own notes on this phone")
+            for (perm in p.permissions.sorted()) io.github.idea90.cordial.data.PluginPermission.described[perm]?.let { add(it) }
+            if (p.network.isNotEmpty()) add("Reach these websites: " + p.network.joinToString(", "))
+        }
+        for (l in lines) Text("• $l", style = MaterialTheme.typography.bodyMedium)
+        if (io.github.idea90.cordial.data.PluginPermission.READ_MESSAGES in p.permissions && p.network.isNotEmpty()) {
+            WarningBox("It can read your messages and also reach the internet, so it could send what it reads to those websites.")
+        }
+        if (io.github.idea90.cordial.data.PluginPermission.SEND_MESSAGES in p.permissions) {
+            WarningBox("It can send messages that look like they came from you.")
+        }
+    }
+    Text("• Never: see your sign-in token, your files, other apps, or Discord's servers directly", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun WarningBox(text: String) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+        Text(text, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(10.dp))
+    }
 }
 
 @Composable
@@ -320,6 +382,16 @@ private fun PluginDetails(c: DiscordClient, p: Plugin, onClose: () -> Unit) {
                     Text("Tweaks", fontWeight = FontWeight.SemiBold)
                     Text(p.tweaks.describe().joinToString(", ").replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.bodyMedium)
                 }
+                if (p.hasScript) {
+                    PluginPowers(p)
+                    val log = io.github.idea90.cordial.plugins.Scripts.logs[p.id].orEmpty()
+                    if (log.isNotEmpty()) {
+                        Text("Log", fontWeight = FontWeight.SemiBold)
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium) {
+                            Text(log.takeLast(15).joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+                        }
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
@@ -370,6 +442,22 @@ private fun FormatHelp(c: DiscordClient, onClose: () -> Unit) {
                         "Layouts: cozy, compact, bubbles. Roundness is 0 to 2. Colors are #RRGGBB.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text("With a script", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Save a .js file that starts with the settings in a comment, then JavaScript. The script talks to Librecord through lc:",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium) {
+                    Text(SAMPLE_SCRIPT.trimIndent(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                }
+                Text(
+                    "Always allowed: lc.addButton (slots home, chat, message), lc.addPage and lc.openPage (text, button, switch, input, row, card, divider), " +
+                        "lc.toast, lc.log, lc.storage, lc.setTimeout, lc.openChannel, lc.me.\n" +
+                        "messages.read: lc.guilds, lc.channels, lc.dms, lc.unread, lc.messages, lc.on('message').\n" +
+                        "read_state: lc.markRead, lc.markAllRead.\nmessages.send: lc.send (5 a minute).\n" +
+                        "composer: lc.on('send') to change what you send.\nnetwork: lc.fetch, only to the websites you list.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
@@ -403,6 +491,22 @@ private const val SAMPLE_PLUGIN = """
   "replacements": { ":wave:": "👋 hey!" },
   "tweaks": { "hideTyping": false, "plainNames": false }
 }
+"""
+
+private const val SAMPLE_SCRIPT = """
+/* @librecord {
+  "librecord": 1,
+  "id": "hello",
+  "name": "Hello",
+  "permissions": ["read_state"]
+} */
+lc.addButton({
+  id: 'hi', slot: 'home', label: 'Hello',
+  onClick: function () {
+    var n = lc.markAllRead();
+    lc.toast('Read ' + n + ' chats');
+  }
+});
 """
 
 /** The full themes as tiles to pick from, starting with colors from your accent. */

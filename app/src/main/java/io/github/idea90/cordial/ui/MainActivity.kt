@@ -214,6 +214,14 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         nav.openUrl(link, fromOutside = true)
     }
 
+    // Script plugins: start the turned-on ones, and let them open chats and their pages.
+    val pluginState = c.prefs.plugins.enabled to c.prefs.plugins.all
+    LaunchedEffect(pluginState) { io.github.idea90.cordial.plugins.Scripts.sync(c) }
+    androidx.compose.runtime.SideEffect {
+        io.github.idea90.cordial.plugins.Scripts.openChannel = { id -> nav.openChannel(id) }
+        io.github.idea90.cordial.plugins.Scripts.openPage = { key -> nav.push("plugin/$key") }
+    }
+
     CompositionLocalProvider(LocalNav provides nav, LocalUriHandler provides nav.uriHandler) {
         val route = nav.top
         if (route != null) BackHandler { nav.back() }
@@ -258,6 +266,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route == "settings" -> SettingsScreen(c)
             route == "appearance" -> AppearanceScreen(c)
             route == "plugins" -> PluginsScreen(c)
+            route.startsWith("plugin/") -> PluginPageScreen(c, arg)
             route == "account" -> AccountScreen(c)
             route == "privacy" -> PrivacyScreen(c)
             route == "devices" -> DevicesScreen(c)

@@ -108,6 +108,7 @@ fun BrowseScreen(c: DiscordClient) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
+            PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.HOME)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (c.ready) ServerRail(c, nav, onGuildMenu = { guildMenu = it }, onJoin = { joinDialog = true })
                 else Spacer(Modifier.width(72.dp))

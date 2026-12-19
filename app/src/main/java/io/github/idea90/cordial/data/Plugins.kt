@@ -115,9 +115,17 @@ data class Plugin(
     /** What you type on the left is sent as the right, e.g. ":shrug:" to "¯\_(ツ)_/¯". */
     val replacements: List<Pair<String, String>> = emptyList(),
     val tweaks: Tweaks = Tweaks(),
+    /** JavaScript that runs in Librecord's sandbox, or null for a settings-only plugin. */
+    val script: String? = null,
+    /** What the script may do beyond buttons, pages and its own storage. See [PluginPermission]. */
+    val permissions: Set<String> = emptySet(),
+    /** Websites the script may reach, by host name. Empty means no internet at all. */
+    val network: List<String> = emptyList(),
     /** Shipped with Librecord, so it can't be deleted. */
     val builtIn: Boolean = false,
 ) {
+    val hasScript: Boolean get() = !script.isNullOrBlank()
+
     /** One line on what it brings, for the list. */
     fun summary(): String = buildList {
         if (themes.isNotEmpty()) add(if (themes.size == 1) "1 theme" else "${themes.size} themes")
@@ -125,15 +133,67 @@ data class Plugin(
         if (reactions.isNotEmpty()) add("quick reactions")
         if (replacements.isNotEmpty()) add(if (replacements.size == 1) "1 text shortcut" else "${replacements.size} text shortcuts")
         addAll(tweaks.describe())
+        if (hasScript) add("runs a script")
     }.joinToString(" · ").ifEmpty { "Changes nothing yet" }
 }
 
 class PluginException(message: String) : Exception(message)
 
+/** What a script plugin can ask for. Everything else (the sign-in token above all) is never reachable. */
+object PluginPermission {
+    const val READ_MESSAGES = "messages.read"
+    const val READ_STATE = "read_state"
+    const val SEND_MESSAGES = "messages.send"
+    const val COMPOSER = "composer"
+
+    /** Each permission in plain words, for the warning before a plugin is added. */
+    val described: Map<String, String> = linkedMapOf(
+        READ_MESSAGES to "Read your servers, channels, DMs and the messages Librecord has loaded",
+        READ_STATE to "Mark chats as read",
+        SEND_MESSAGES to "Send messages as you (at most 5 a minute)",
+        COMPOSER to "Change the text you send before it goes",
+    )
+    val all: Set<String> get() = described.keys
+}
+
 /** Reading and writing the plugin format. Pure Kotlin and org.json, so it can be tested off the phone. */
 object PluginFormat {
     const val VERSION = 1
-    const val MAX_BYTES = 64 * 1024
+    const val MAX_BYTES = 256 * 1024
+    private const val MAX_SCRIPT = 200 * 1024
+    private val HOST = Regex("(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}")
+    /** Discord's own sites: no plugin may reach them directly, whatever it asks for. */
+    private val DISCORD_HOST = Regex("(^|\\.)(discord(app)?\\.(com|net|gg|io|me|co|media|new|gift|store|tools|dev)|discordcdn\\.com|dis\\.gd|discord-activities\\.com)$")
+    /** Something shaped like a Discord sign-in token. */
+    private val TOKEN_SHAPE = Regex("(mfa\\.[A-Za-z0-9_-]{20,})|([A-Za-z0-9_-]{23,28}\\.[A-Za-z0-9_-]{6,7}\\.[A-Za-z0-9_-]{27,})")
+
+    /** True when [text] holds something that looks like a Discord sign-in token. */
+    fun looksLikeToken(text: String): Boolean = TOKEN_SHAPE.containsMatchIn(text)
+
+    /** [text] with anything shaped like a token blanked out. */
+    fun redactTokens(text: String): String = TOKEN_SHAPE.replace(text, "[hidden]")
+
+    /** True when a plugin may reach [host]: it's on its list (or under it) and isn't Discord's. */
+    fun hostAllowed(host: String, allowed: List<String>): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        if (DISCORD_HOST.containsMatchIn(h)) return false
+        return allowed.any { a -> h == a || h.endsWith(".$a") }
+    }
+
+    /**
+     * A plugin can also be a .js file that starts with its settings in a comment:
+     *   /* @librecord { "librecord": 1, "id": "...", "name": "...", "permissions": [...] } */
+     * followed by the script.
+     */
+    private fun splitScriptFile(text: String): Pair<String, String>? {
+        val t = text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        if (!t.startsWith("/*")) return null
+        val end = t.indexOf("*/")
+        if (end < 0) return null
+        val head = t.substring(2, end).trim()
+        if (!head.startsWith("@librecord")) return null
+        return head.removePrefix("@librecord").trim() to t.substring(end + 2)
+    }
     private const val MAX_THEMES = 20
     private const val MAX_REPLACEMENTS = 100
     private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
@@ -150,11 +210,12 @@ object PluginFormat {
 
     /** Reads a plugin, or throws [PluginException] with a reason a person can act on. */
     fun parse(text: String, builtIn: Boolean = false): Plugin {
-        if (text.length > MAX_BYTES) throw PluginException("This file is too big to be a plugin (the limit is 64 KB).")
+        if (text.length > MAX_BYTES) throw PluginException("This file is too big to be a plugin (the limit is 256 KB).")
+        val split = splitScriptFile(text)
         val o = try {
-            JSONObject(text.trim())
+            JSONObject((split?.first ?: text).trim())
         } catch (e: Exception) {
-            throw PluginException("This isn't a Librecord plugin: it isn't valid JSON.")
+            throw PluginException("This isn't a Librecord plugin: its settings aren't valid JSON.")
         }
         val format = o.optInt("librecord", -1)
         if (format < 0) throw PluginException("This isn't a Librecord plugin: it has no \"librecord\" version number.")
@@ -208,6 +269,26 @@ object PluginFormat {
             Tweaks(hideTyping = t.optBoolean("hideTyping"), plainNames = t.optBoolean("plainNames"))
         } ?: Tweaks()
 
+        val script = (split?.second ?: o.optString("script").takeIf { o.has("script") })?.takeIf { it.isNotBlank() }
+        if (script != null && script.length > MAX_SCRIPT) throw PluginException("The script is too long (the limit is 200 KB).")
+        val permissions = o.optJSONArray("permissions")?.let { a ->
+            (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() }.toSet()
+        } ?: emptySet()
+        permissions.firstOrNull { it !in PluginPermission.all }?.let {
+            throw PluginException("This plugin asks for \"$it\", which Librecord doesn't have. It may need a newer Librecord.")
+        }
+        val network = o.optJSONArray("network")?.let { a ->
+            if (a.length() > 10) throw PluginException("A plugin can reach up to 10 websites.")
+            (0 until a.length()).map { a.optString(it).trim().lowercase().removePrefix("https://").trimEnd('/') }.filter { it.isNotEmpty() }.distinct()
+        } ?: emptyList()
+        for (h in network) {
+            if (!HOST.matches(h)) throw PluginException("\"$h\" isn't a website name. List names like api.example.com.")
+            if (DISCORD_HOST.containsMatchIn(h)) throw PluginException("Plugins can't reach Discord's own sites directly. Librecord does that for them.")
+        }
+        if (script == null && (permissions.isNotEmpty() || network.isNotEmpty())) {
+            throw PluginException("This plugin asks for permissions but has no script.")
+        }
+
         return Plugin(
             id = id,
             name = name,
@@ -219,6 +300,9 @@ object PluginFormat {
             reactions = reactions,
             replacements = replacements,
             tweaks = tweaks,
+            script = script,
+            permissions = permissions,
+            network = network,
             builtIn = builtIn,
         )
     }
@@ -354,6 +438,9 @@ object PluginFormat {
         if (!p.tweaks.isEmpty) {
             o.put("tweaks", JSONObject().put("hideTyping", p.tweaks.hideTyping).put("plainNames", p.tweaks.plainNames))
         }
+        if (p.permissions.isNotEmpty()) o.put("permissions", JSONArray(p.permissions.sorted()))
+        if (p.network.isNotEmpty()) o.put("network", JSONArray(p.network))
+        if (p.hasScript) o.put("script", p.script)
         return o.toString(2)
     }
 
@@ -384,6 +471,27 @@ object PluginFormat {
         }
         return out.toString()
     }
+}
+
+/** Key-value text a plugin keeps for itself, up to 64 KB, separate from every other plugin and from Librecord's data. */
+class PluginData(context: Context, id: String) {
+    private val sp = context.applicationContext.getSharedPreferences("plugin_data_" + id.replace('/', '_'), Context.MODE_PRIVATE)
+
+    fun get(key: String): String? = sp.getString(key.take(100), null)
+
+    fun keys(): List<String> = sp.all.keys.sorted()
+
+    /** Saves a value, or removes it with null. False when it would go over the limit. */
+    @Synchronized fun set(key: String, value: String?): Boolean {
+        val k = key.take(100)
+        if (value == null) { sp.edit().remove(k).apply(); return true }
+        val used = sp.all.entries.filter { it.key != k }.sumOf { it.key.length + (it.value?.toString()?.length ?: 0) }
+        if (used + k.length + value.length > 64 * 1024) return false
+        sp.edit().putString(k, value).apply()
+        return true
+    }
+
+    fun clear() { sp.edit().clear().apply() }
 }
 
 /** The plugins on this phone, which are turned on, and what they add up to. Kept as Compose state. */
@@ -427,9 +535,13 @@ class PluginStore(context: Context) {
         return p
     }
 
+    /** A script plugin's own small storage. */
+    fun dataFor(id: String) = PluginData(app, id)
+
     fun delete(id: String) {
         if (BuiltInPlugins.all.any { it.id == id }) return
         java.io.File(dir, "$id.json").delete()
+        dataFor(id).clear()
         setOn(id, false)
         all = BuiltInPlugins.all + readInstalled()
     }

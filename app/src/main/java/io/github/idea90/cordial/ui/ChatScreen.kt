@@ -552,6 +552,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { bottomSpace = with(density) { it.height.toDp() } },
             ) {
+            PluginButtonsRow(c, io.github.idea90.cordial.plugins.Slots.CHAT, channelId = channelId, guildId = channel?.guildId)
             if (!LocalLook.current.hideTyping) TypingLine(c, channelId)
             if (channel != null && channel.slowmode > 0 && !c.can(channel, Permissions.MANAGE_MESSAGES)) {
                 SlowmodeLine(channel.slowmode, slowUntil)
@@ -626,6 +627,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         if (e == null) SILENT_PREFIX.find(raw)?.let { raw = raw.substring(it.range.last + 1).trim(); silent = true }
                         // Text shortcuts from turned-on plugins, like :shrug:.
                         raw = io.github.idea90.cordial.data.PluginFormat.applyReplacements(raw, c.prefs.plugins.replacements)
+                        // Script plugins with the composer permission can change it too.
+                        if (e == null) raw = io.github.idea90.cordial.plugins.Scripts.transformOutgoing(raw, channelId)
                         val body = resolveMentions(c, channel, raw)
                         if (e != null) {
                             if (body.isNotEmpty() && body != e.content) c.edit(e, body)
@@ -747,6 +750,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     c.notice = if (isSaved) "Removed from saved." else "Saved. Find it under Saved in Chats."
                 }
                 item("Remind me", Icons2.Alarm) { remindFor = m }
+                for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.MESSAGE }) {
+                    item(b.label, pluginIcon(b.icon)) { io.github.idea90.cordial.plugins.Scripts.click(b, channelId, m, channel?.guildId) }
+                }
                 // Tenor and Giphy GIFs come as embeds; their link works to send again later.
                 m.embeds.firstOrNull { it.type == "gifv" && !it.url.isNullOrBlank() }?.let { e ->
                     SavedGifs.load(context)

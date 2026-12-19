@@ -26,6 +26,8 @@ class CordialApp : Application(), ImageLoaderFactory {
         Thread({
             client
             runCatching { io.github.idea90.cordial.notify.Reminders.scheduleAll(this, client.prefs) }
+            // Make sure the plugin sandbox works on this phone (once per version).
+            runCatching { io.github.idea90.cordial.plugins.Scripts.selfTestOnce(this) }
         }, "client-start").start()
     }
 

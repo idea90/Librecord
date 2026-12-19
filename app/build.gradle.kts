@@ -75,6 +75,8 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     // Videos, voice messages and GIFs that play inside the chat.
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    // The sandboxed JavaScript engine script plugins run in (pure Java, no native code).
+    implementation("org.mozilla:rhino:1.7.15")
     // Keeps the sign-in token encrypted on the phone.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 

@@ -13,7 +13,7 @@ import org.junit.Test
 
 class PluginsTest {
     @Test fun builtInsAllParse() {
-        assertEquals(6, BuiltInPlugins.all.size)
+        assertEquals(8, BuiltInPlugins.all.size)
         assertTrue(BuiltInPlugins.all.all { it.builtIn })
         assertEquals(BuiltInThemes.all.size, BuiltInThemes.all.map { it.id }.toSet().size)
     }
@@ -106,5 +106,39 @@ class PluginsTest {
         assertTrue(t.dark)
         // A primary color you can't see is refused.
         rejects("""{"librecord":1,"id":"a","name":"b","themes":[{"name":"t","background":"#101010","primary":"#121212"}]}""")
+    }
+
+    @Test fun sandboxHolds() {
+        // The engine runs, has no Java, and stops endless loops even inside try/catch.
+        assertNull(io.github.idea90.cordial.plugins.Sandbox.selfTest())
+    }
+
+    @Test fun scriptFileFormat() {
+        val p = PluginFormat.parse(
+            "/* @librecord { \"librecord\": 1, \"id\": \"s\", \"name\": \"S\", \"permissions\": [\"read_state\"], \"network\": [\"api.example.com\"] } */\nlc.log('hi');"
+        )
+        assertTrue(p.hasScript)
+        assertEquals(setOf("read_state"), p.permissions)
+        assertEquals("\nlc.log('hi');", p.script)
+        assertTrue(PluginFormat.hostAllowed("api.example.com", p.network))
+        assertTrue(PluginFormat.hostAllowed("v2.api.example.com", p.network))
+        assertFalse(PluginFormat.hostAllowed("example.com", p.network))
+        assertFalse(PluginFormat.hostAllowed("evilapi.example.com", p.network))
+        assertFalse(PluginFormat.hostAllowed("discord.com", listOf("discord.com")))
+    }
+
+    @Test fun scriptRulesAreStrict() {
+        rejects("""{"librecord":1,"id":"a","name":"b","script":"x","permissions":["token"]}""")
+        rejects("""{"librecord":1,"id":"a","name":"b","script":"x","network":["discord.com"]}""")
+        rejects("""{"librecord":1,"id":"a","name":"b","script":"x","network":["cdn.discordapp.com"]}""")
+        rejects("""{"librecord":1,"id":"a","name":"b","script":"x","network":["http://bad host"]}""")
+        rejects("""{"librecord":1,"id":"a","name":"b","permissions":["read_state"]}""")
+    }
+
+    @Test fun tokensAreSpotted() {
+        val fake = "MTIzNDU2Nzg5MDEyMzQ1Njc4OQ" + ".GhIjKl." + "abcdefghijklmnopqrstuvwxyz0123456789"
+        assertTrue(PluginFormat.looksLikeToken("{ \"x\": \"$fake\" }"))
+        assertFalse(PluginFormat.looksLikeToken("lc.markAllRead();"))
+        assertEquals("hi [hidden]", PluginFormat.redactTokens("hi $fake"))
     }
 }
