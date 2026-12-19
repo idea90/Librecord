@@ -79,15 +79,16 @@ fun PluginsScreen(c: DiscordClient) {
     val scheme = MaterialTheme.colorScheme
     val dark = isDark(c.prefs)
 
+    // A plugin is checked first, then shown to you, and only added when you say so.
+    var review by remember { mutableStateOf<Pair<Plugin, String>?>(null) }
     fun installText(text: String): Boolean = try {
-        val p = store.install(text)
-        c.notice = "Added ${p.name}. It's on."
+        review = PluginFormat.parse(text) to text
         true
     } catch (e: PluginException) {
         error = e.message
         false
     } catch (e: Exception) {
-        error = "That plugin couldn't be saved."
+        error = "This isn't a Librecord plugin."
         false
     }
 
@@ -184,7 +185,7 @@ fun PluginsScreen(c: DiscordClient) {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 320.dp),
                 )
             },
-            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { if (installText(text)) pasting = false }) { Text("Add") } },
+            confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { installText(text) }) { Text("Next") } },
             dismissButton = { TextButton(onClick = { pasting = false }) { Text("Cancel") } },
         )
     }
@@ -194,6 +195,47 @@ fun PluginsScreen(c: DiscordClient) {
             title = { Text("Couldn't add the plugin") },
             text = { Text(msg) },
             confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } },
+        )
+    }
+    review?.let { (p, text) ->
+        val replacing = store.all.any { it.id == p.id && !it.builtIn }
+        AlertDialog(
+            onDismissRequest = { review = null },
+            title = { Text("Add ${p.name}?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val by = listOfNotNull(p.author.ifEmpty { null }?.let { "by $it" }, p.version.ifEmpty { null }?.let { "version $it" })
+                    if (by.isNotEmpty()) Text(by.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (p.description.isNotEmpty()) Text(p.description)
+                    Text("What it does", fontWeight = FontWeight.SemiBold)
+                    Text(p.summary(), style = MaterialTheme.typography.bodyMedium)
+                    if (p.replacements.isNotEmpty()) {
+                        for ((from, to) in p.replacements.sortedBy { it.first }) {
+                            Text("$from → $to", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (replacing) Text("It replaces the plugin with the same id that you already have.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Plugins are only settings. This one can't run code, go online, or see your messages or your Discord sign-in.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        store.install(text)
+                        c.notice = "Added ${p.name}. It's on."
+                        pasting = false
+                    } catch (e: PluginException) {
+                        error = e.message
+                    } catch (e: Exception) {
+                        error = "That plugin couldn't be saved."
+                    }
+                    review = null
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { review = null }) { Text("Cancel") } },
         )
     }
     open?.let { p -> PluginDetails(c, p) { open = null } }

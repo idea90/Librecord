@@ -3,8 +3,21 @@
 Plugins change how Librecord looks and works without changing the app. A plugin is one small JSON file
 (64 KB at most). Add it in **Settings → Plugins → Add**, from a file or by pasting the text, and turn it on or off there.
 
-A plugin is only settings. It can't run code, go online, or read your messages or sign-in, so a plugin
-someone sends you can't take over your account.
+## Safety
+
+A plugin may come from a stranger, so it's kept to settings and nothing more:
+
+- It's read as JSON into fixed fields. Nothing in it is ever run, loaded as code, opened as a web page or used
+  as an address, and no field can name a file, a link or an Android permission.
+- Plugins never get your Discord sign-in, the network, your files or your messages. The only thing they touch
+  is the text you're about to send, to swap shortcuts.
+- Every value is checked: ids, sizes, counts, number ranges and fixed word lists. Anything else is refused
+  with a reason.
+- Shortcuts must look like `:name:`, so normal words can't be swapped behind your back, and what they turn
+  into can't hold links, invites, `@everyone`, `@here` or mentions.
+- Themes must keep text readable. Text too close to its background is replaced with a readable color, and a
+  primary color you can't see is refused, so a theme can't lock you out of the app.
+- Librecord shows you what a plugin does before it's added, and keeps the file in its own private storage.
 
 ## What a plugin can do
 
@@ -12,7 +25,8 @@ someone sends you can't take over your account.
 - **look**: font, roundness, avatar and server icon shapes, message layout, spacing and app size.
   While the plugin is on, these win over your own Appearance settings.
 - **reactions**: up to 8 quick reactions.
-- **replacements**: text shortcuts. What you type on the left is sent as the right. Code in `backticks` is left alone.
+- **replacements**: text shortcuts like `:shrug:`. What you type on the left is sent as the right, up to 200
+  characters on one line, with no links or mentions. Code in `backticks` is left alone.
 - **tweaks**: `hideTyping` (no "is typing" line) and `plainNames` (names without role colors).
 
 When two plugins change the same thing, the one lower in the list wins.
