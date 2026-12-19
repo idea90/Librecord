@@ -76,4 +76,35 @@ class PluginsTest {
             }
         }
     }
+
+    private fun rejects(json: String) {
+        try {
+            PluginFormat.parse(json)
+            fail("should not parse: $json")
+        } catch (e: PluginException) {
+            assertTrue(e.message!!.isNotEmpty())
+        }
+    }
+
+    @Test fun shortcutsCantHijackWordsOrSendLinks() {
+        // Plain words can't be swapped.
+        rejects("""{"librecord":1,"id":"a","name":"b","replacements":{"hi":"bye"}}""")
+        // Nothing that pings everyone, links somewhere, invites or mentions.
+        for (bad in listOf("@everyone", "@here", "https://evil.example", "go to www.evil.example", "discord.gg/abc",
+            "[free nitro](http://x)", "<@123>", "<#456>", "evil.example/login", "two\nlines")) {
+            rejects("""{"librecord":1,"id":"a","name":"b","replacements":{":x:":"$bad"}}""")
+        }
+    }
+
+    @Test fun themesStayReadable() {
+        // Text the same color as the background is dropped, so the app can't be made unreadable.
+        val t = PluginFormat.parse(
+            """{"librecord":1,"id":"a","name":"b","themes":[{"name":"t","dark":false,"background":"#000000","primary":"#ff0000","text":"#000000","subtext":"#111111"}]}"""
+        ).themes.single()
+        assertNull(t.text)
+        assertNull(t.subtext)
+        assertTrue(t.dark)
+        // A primary color you can't see is refused.
+        rejects("""{"librecord":1,"id":"a","name":"b","themes":[{"name":"t","background":"#101010","primary":"#121212"}]}""")
+    }
 }

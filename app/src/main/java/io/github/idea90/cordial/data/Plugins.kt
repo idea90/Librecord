@@ -11,9 +11,19 @@ import org.json.JSONObject
  * Plugins: small JSON files that change how Librecord looks and behaves, without changing the app.
  *
  * A plugin is only data. It can bring themes, change the look (font, shapes, layout), set quick
- * reactions, add text shortcuts for what you type, and switch a few tweaks. It can't run code,
- * reach the internet or read your messages or sign-in, so a plugin from someone else can't steal
- * your account. The format is described in PLUGINS.md in the repository.
+ * reactions, add text shortcuts for what you type, and switch a few tweaks. The format is described
+ * in PLUGINS.md in the repository.
+ *
+ * Safety rules, because a plugin may come from a stranger:
+ * - It is parsed as JSON into fixed fields. Nothing in it is ever run, loaded as a class, opened as a
+ *   web page or used as an address, and no field can name a file, a URL or a permission.
+ * - The plugin code here never touches the sign-in token, the network or your messages; it only gets
+ *   the text you are about to send, to swap shortcuts.
+ * - Every value is checked and limited: ids, sizes, counts, number ranges and fixed word lists.
+ * - Shortcuts must look like :name:, so normal words can't be swapped behind your back, and what
+ *   they turn into can't hold links, invites, @everyone, @here or mentions.
+ * - Themes must keep text readable, so a theme can't lock you out of the app by hiding its text.
+ * - The file lives in Librecord's private storage, and you see what a plugin does before it's added.
  */
 
 /** A full color theme. Colors are 0xAARRGGBB. Only [background] and [primary] are needed; the rest is worked out. */
@@ -127,6 +137,11 @@ object PluginFormat {
     private const val MAX_THEMES = 20
     private const val MAX_REPLACEMENTS = 100
     private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
+    private val SHORTCUT = Regex(":[A-Za-z0-9_+-]{1,30}:")
+    /** What a shortcut can't turn into: links, invites, mass pings, mentions and masked links. */
+    private val UNSAFE_OUTPUT = Regex(
+        "(?i)(https?:|www\\.|discord(app)?\\.(gg|com|io|me|link)|dsc\\.gg|@everyone|@here|<@|<#|<a?:|\\]\\(|[a-z0-9-]+\\.[a-z]{2,}/)"
+    )
     private val FONTS = setOf("default", "rounded", "condensed", "serif", "mono")
     private val AVATARS = setOf("circle", "rounded", "square")
     private val SERVERS = setOf("morph", "circle", "rounded", "square")
@@ -173,10 +188,19 @@ object PluginFormat {
 
         val replacements = o.optJSONObject("replacements")?.let { r ->
             if (r.length() > MAX_REPLACEMENTS) throw PluginException("A plugin can have up to $MAX_REPLACEMENTS text shortcuts.")
-            r.keys().asSequence().mapNotNull { k ->
+            r.keys().asSequence().map { k ->
                 val from = k.trim()
                 val to = r.optString(k)
-                if (from.length !in 2..32 || from.any { it.isWhitespace() } || to.length > 500) null else from to to
+                if (!SHORTCUT.matches(from)) {
+                    throw PluginException("The shortcut \"$from\" must look like :name: (letters, numbers, _ + or -).")
+                }
+                if (to.isEmpty() || to.length > 200 || to.any { it == '\n' || it == '\r' || (it.isISOControl()) }) {
+                    throw PluginException("The shortcut $from must turn into one line of up to 200 characters.")
+                }
+                if (UNSAFE_OUTPUT.containsMatchIn(to)) {
+                    throw PluginException("The shortcut $from turns into a link, an invite or a mention. For your safety, shortcuts can't do that.")
+                }
+                from to to
             }.sortedWith(compareByDescending<Pair<String, String>> { it.first.length }.thenBy { it.first }).toList()
         } ?: emptyList()
 
@@ -211,17 +235,25 @@ object PluginFormat {
             }
             return parseColor(v) ?: throw PluginException("Theme \"$name\": \"$v\" isn't a color. Use a form like #1E90FF.")
         }
-        val bg = color("background", true)!!
-        val dark = if (t.has("dark")) t.optBoolean("dark") else luminance(bg) < 0.4
+        // Backgrounds are always opaque, and dark or light follows the background itself.
+        val bg = color("background", true)!! or 0xFF000000.toInt()
+        val dark = luminance(bg) < 0.4
+        val primary = color("primary", true)!! or 0xFF000000.toInt()
+        if (contrast(primary, bg) < 1.8) throw PluginException("Theme \"$name\": the primary color is too close to the background to see.")
+        // Text that would be hard to read is dropped, and a readable color is used in its place.
+        val text = color("text")?.let { it or 0xFF000000.toInt() }?.takeIf { contrast(it, bg) >= 4.5 }
+        val subtext = color("subtext")?.let { it or 0xFF000000.toInt() }?.takeIf { contrast(it, bg) >= 3.0 }
+        val card = color("card")?.let { it or 0xFF000000.toInt() }
+            ?.takeIf { text == null || contrast(text, it) >= 4.0 }
         return ThemeSpec(
             id = "$pluginId/$local",
             name = name,
             dark = dark,
             background = bg,
-            primary = color("primary", true)!!,
-            card = color("card"),
-            text = color("text"),
-            subtext = color("subtext"),
+            primary = primary,
+            card = card,
+            text = text,
+            subtext = subtext,
             secondary = color("secondary"),
             tertiary = color("tertiary"),
             outline = color("outline"),
@@ -248,6 +280,12 @@ object PluginFormat {
     }
 
     fun colorHex(c: Int): String = "#%06X".format(c and 0xFFFFFF)
+
+    /** How far apart two colors are for reading, 1 (same) to 21 (black on white). */
+    fun contrast(a: Int, b: Int): Double {
+        val la = luminance(a); val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
 
     /** Rough brightness, 0 (black) to 1 (white). */
     fun luminance(c: Int): Double {
