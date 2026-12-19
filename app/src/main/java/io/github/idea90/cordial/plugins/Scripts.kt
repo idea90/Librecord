@@ -241,6 +241,8 @@ object Scripts {
 
         fun transform(text: String, channelId: String): String {
             if (!has(PluginPermission.COMPOSER)) return text
+            // A message holding a token is never shown to plugins.
+            if (c.containsSecret(text) || PluginFormat.looksLikeToken(text)) return text
             val list = events["send"]?.toList() ?: return text
             if (list.isEmpty() || stopped) return text
             val future = java.util.concurrent.FutureTask {
@@ -380,6 +382,7 @@ object Scripts {
                 }
                 fn("openPage") { a ->
                     val pid = a.firstOrNull() as? String ?: "main"
+                    if (!h.limiter.allow("open", 5, 60_000)) throw org.mozilla.javascript.EvaluatorException("A plugin can open pages 5 times a minute.")
                     if (h.pageRenders.containsKey(pid)) { h.render(pid); post { openPage?.invoke("$id/$pid") } }
                     null
                 }
@@ -407,7 +410,11 @@ object Scripts {
                     runCatching { h.timers.schedule(Runnable { h.exec { cx -> h.call(cx, f) } }, ms, TimeUnit.MILLISECONDS) }
                     null
                 }
-                fn("openChannel") { a -> (a.firstOrNull() as? String)?.let { ch -> post { openChannel?.invoke(ch) } }; null }
+                fn("openChannel") { a ->
+                    if (!h.limiter.allow("open", 5, 60_000)) throw org.mozilla.javascript.EvaluatorException("A plugin can open chats 5 times a minute.")
+                    (a.firstOrNull() as? String)?.let { ch -> post { openChannel?.invoke(ch) } }
+                    null
+                }
 
                 // This plugin's own small storage, kept on the phone.
                 val storage = cx.newObject(s)

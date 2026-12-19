@@ -54,7 +54,7 @@ class SandboxAttackTest {
     @Test fun apiFunctionsAreNotJavaObjects() {
         assertEquals("undefined,undefined,undefined", eval("[typeof leaky.getClass, typeof leaky['class'], typeof leaky.__javaObject__].join()"))
         assertEquals("function", eval("typeof leaky.constructor"))
-        assertEquals("undefined", eval("typeof leaky.constructor('return java')()"))
+        assertEquals("undefined", eval("leaky.constructor('return typeof java')()"))
         assertEquals("undefined", eval("typeof Object.getPrototypeOf(leaky).getClass"))
     }
 
@@ -64,8 +64,14 @@ class SandboxAttackTest {
         assertEquals("false", eval("JSON.stringify([leaky()]).indexOf('SECRET') >= 0"))
     }
 
-    @Test fun caughtJavaErrorsHideTheJavaException() {
-        assertEquals("caught:undefined:undefined", eval("try { boom(); 'no' } catch (e) { 'caught:' + typeof e.javaException + ':' + typeof e.rhinoException }"))
+    @Test fun javaErrorsNeverReachTheScript() {
+        // A Java error inside an API function stops the script; the script can't catch it or look inside it.
+        val e = runCatching { eval("try { boom(); 'no' } catch (e) { 'caught:' + typeof e.javaException }") }.exceptionOrNull()
+        assertTrue("got $e", e is IllegalStateException)
+        // Errors the API means the script to see are plain JavaScript errors, with nothing Java attached.
+        assertEquals("caught:undefined:undefined", eval(
+            "try { throw new Error('x') } catch (e) { 'caught:' + typeof e.javaException + ':' + typeof e.rhinoException }"
+        ))
     }
 
     @Test fun sealedStandardObjectsCantBePolluted() {
