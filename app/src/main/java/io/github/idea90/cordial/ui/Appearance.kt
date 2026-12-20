@@ -149,6 +149,7 @@ fun AppearanceScreen(c: DiscordClient) {
                 }
             }
             if (dark) run { GroupSwitch("AMOLED black", "Pure black backgrounds for OLED screens.", p.amoled) { p.setAmoled(it) } }
+            run { GroupSwitch("Server icon colors", "Match each server's accent color to its icon.", p.serverPalette) { p.setServerPalette(it) } }
 
             } }
             item { SettingsGroup("Home") {

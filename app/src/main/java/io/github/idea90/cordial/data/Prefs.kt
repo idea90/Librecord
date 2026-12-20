@@ -69,6 +69,10 @@ class Prefs(context: Context) {
     /** How strongly the accent tints backgrounds, 0 to 1. */
     var tint by mutableFloatStateOf(sp.getFloat("tint", 0.35f))
         private set
+    /** Match the open server's accent color to its icon. */
+    var serverPalette by mutableStateOf(sp.getBoolean("server_palette", true))
+        private set
+    @JvmName("changeServerPalette") fun setServerPalette(v: Boolean) { serverPalette = v; sp.edit().putBoolean("server_palette", v).apply() }
     /** Roundness of cards, buttons and bubbles, 0 (square) to 2 (very round). */
     var roundness by mutableFloatStateOf(sp.getFloat("roundness", 1f))
         private set
@@ -300,12 +304,13 @@ class Prefs(context: Context) {
             for (k in listOf(
                 "theme", "theme_mode", "accent", "tint", "roundness", "font", "avatar_shape", "avatar_size",
                 "server_shape", "spacing", "role_colors", "clock", "message_style", "compact", "amoled", "text_scale", "ui_size",
-                "theme_style",
+                "theme_style", "server_palette",
             )) remove(k)
         }.apply()
         theme = "blue"; themeMode = "dark"; accent = 0x3B82F6; tint = 0.35f; roundness = 1f; font = "default"
         avatarShape = "circle"; avatarSize = 40; serverShape = "morph"; spacing = 1f; roleColors = true
         clock = "system"; messageStyle = "cozy"; amoled = false; textScale = 1f; uiSize = "default"; themeStyle = true
+        serverPalette = true
     }
     @JvmName("changeSendTyping") fun setSendTyping(v: Boolean) { sendTyping = v; sp.edit().putBoolean("send_typing", v).apply() }
     @JvmName("changeShowEmbeds") fun setShowEmbeds(v: Boolean) { showEmbeds = v; sp.edit().putBoolean("show_embeds", v).apply() }

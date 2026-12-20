@@ -248,11 +248,19 @@ fun isDark(prefs: Prefs?): Boolean = pickedTheme(prefs)?.dark ?: when (prefs?.th
 }
 
 @Composable
-fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
+fun CordialTheme(prefs: Prefs? = null, accentOverride: Int? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = isDark(prefs)
     val picked = pickedTheme(prefs)
+    val serverAccent = accentOverride?.let {
+        androidx.compose.animation.animateColorAsState(
+            it.toAccentColor(),
+            androidx.compose.animation.core.tween(250),
+            label = "server-accent",
+        ).value
+    }
     var scheme = when {
+        serverAccent != null -> accentScheme(serverAccent, dark, prefs?.tint ?: 0.35f)
         picked != null -> themeScheme(picked)
         prefs?.theme == "you" && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -264,9 +272,9 @@ fun CordialTheme(prefs: Prefs? = null, content: @Composable () -> Unit) {
     val style = picked?.takeIf { prefs?.themeStyle != false }
     val tweaks = prefs?.plugins?.tweaks
     val r = over?.roundness ?: style?.roundness ?: prefs?.roundness ?: 1f
-    val link = picked?.link?.let { Color(it) }
+    val link = picked?.takeIf { serverAccent == null }?.link?.let { Color(it) }
         ?: if (dark) lerp(scheme.primary, Color.White, 0.35f) else lerp(scheme.primary, Color.Black, 0.1f)
-    val mention = picked?.mention?.let { Color(it) }
+    val mention = picked?.takeIf { serverAccent == null }?.mention?.let { Color(it) }
         ?: if (dark) lerp(scheme.primary, Color.White, 0.65f) else lerp(scheme.primary, Color.Black, 0.3f)
     val look = Look(
         avatarShape = when (over?.avatarShape ?: style?.avatarShape ?: prefs?.avatarShape) {

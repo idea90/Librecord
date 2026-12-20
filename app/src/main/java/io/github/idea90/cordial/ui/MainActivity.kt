@@ -226,6 +226,14 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val route = nav.top
         if (route != null) BackHandler { nav.back() }
         val arg = route?.substringAfter('/', "").orEmpty()
+        val activeGuildId = when {
+            route == null -> null
+            route.startsWith("server/") || route.startsWith("browse/") -> arg
+            route.startsWith("chat/") || route.startsWith("forum/") || route.startsWith("threads/") ||
+                route.startsWith("pins/") || route.startsWith("members/") || route.startsWith("media/") -> c.channel(arg)?.guildId
+            else -> null
+        }
+        val serverAccent = rememberGuildAccent(activeGuildId?.let { c.guild(it) }, c.prefs.serverPalette)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // Turned sideways or on a big screen: lists on the left, the chat on the right.
         val total = maxWidth
@@ -237,17 +245,19 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
                 Box(Modifier.width((total * 0.4f).coerceIn(320.dp, 440.dp)).fillMaxHeight()) { BrowseScreen(c) }
                 androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    when {
-                        route == null -> Box(
-                            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("Pick a chat", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        route.startsWith("forum/") -> ForumScreen(c, arg)
-                        else -> ChatScreen(c, arg, onBack = { nav.back() })
+                    CordialTheme(c.prefs, accentOverride = serverAccent) {
+                        when {
+                            route == null -> Box(
+                                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("Pick a chat", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            route.startsWith("forum/") -> ForumScreen(c, arg)
+                            else -> ChatScreen(c, arg, onBack = { nav.back() })
+                        }
                     }
                 }
             }
-        } else
+        } else CordialTheme(c.prefs, accentOverride = serverAccent) {
         when {
             route == null -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
             route.startsWith("server/") -> ServerScreen(c, arg)
@@ -275,6 +285,7 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
             route == "me" -> MyProfileScreen(c)
             route.startsWith("browse/") -> BrowseChannelsScreen(c, arg)
             else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
+        }
         }
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
