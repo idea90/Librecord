@@ -235,56 +235,24 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         }
         val serverAccent = rememberGuildAccent(activeGuildId?.let { c.guild(it) }, c.prefs.serverPalette)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Turned sideways or on a big screen: lists on the left, the chat on the right.
+        // Turned sideways or on a big screen: lists on the left, the open screen on the right.
         val total = maxWidth
         val wide = total >= 720.dp
+        val compactLandscape = wide && total > maxHeight && maxHeight < 520.dp
         androidx.compose.runtime.SideEffect { nav.replaceChats = wide }
-        val paneRoute = route == null || route.startsWith("chat/") || route.startsWith("forum/")
-        if (wide && paneRoute) {
+        CompositionLocalProvider(LocalCompactLandscape provides compactLandscape) {
+        if (wide) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width((total * 0.4f).coerceIn(320.dp, 440.dp)).fillMaxHeight()) { BrowseScreen(c) }
+                Box(Modifier.width((total * 0.36f).coerceIn(300.dp, 420.dp)).fillMaxHeight()) { BrowseScreen(c) }
                 androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     CordialTheme(c.prefs, accentOverride = serverAccent) {
-                        when {
-                            route == null -> Box(
-                                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("Pick a chat", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            route.startsWith("forum/") -> ForumScreen(c, arg)
-                            else -> ChatScreen(c, arg, onBack = { nav.back() })
-                        }
+                        RouteContent(c, route, arg, nav, pickChat = true)
                     }
                 }
             }
         } else CordialTheme(c.prefs, accentOverride = serverAccent) {
-        when {
-            route == null -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
-            route.startsWith("server/") -> ServerScreen(c, arg)
-            route == "servers" -> AllServersScreen(c)
-            route == "jump" -> JumpScreen(c)
-            route.startsWith("chat/") -> ChatScreen(c, arg, onBack = { nav.back() })
-            route == "mentions" -> MentionsScreen(c)
-            route.startsWith("search/") -> SearchScreen(c, arg)
-            route.startsWith("members/") -> MembersScreen(c, arg)
-            route.startsWith("pins/") -> PinsScreen(c, arg)
-            route.startsWith("forum/") -> ForumScreen(c, arg)
-            route.startsWith("threads/") -> ThreadsScreen(c, arg)
-            route == "friends" -> FriendsScreen(c)
-            route == "saved" -> SavedScreen(c)
-            route.startsWith("media/") -> MediaScreen(c, arg)
-            route == "settings" -> SettingsScreen(c)
-            route == "appearance" -> AppearanceScreen(c)
-            route == "plugins" -> PluginsScreen(c)
-            route.startsWith("plugin/") -> PluginPageScreen(c, arg)
-            route == "account" -> AccountScreen(c)
-            route == "privacy" -> PrivacyScreen(c)
-            route == "devices" -> DevicesScreen(c)
-            route == "connections" -> ConnectionsScreen(c)
-            route == "requests" -> RequestsScreen(c)
-            route == "me" -> MyProfileScreen(c)
-            route.startsWith("browse/") -> BrowseChannelsScreen(c, arg)
-            else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
+            RouteContent(c, route, arg, nav, pickChat = false)
         }
         }
         }
@@ -301,6 +269,41 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
                 nav.openChannel(id)
             }
         }
+    }
+}
+
+@Composable
+private fun RouteContent(c: DiscordClient, route: String?, arg: String, nav: Nav, pickChat: Boolean) {
+    when {
+        route == null -> if (pickChat) Box(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { Text("Pick a chat", color = MaterialTheme.colorScheme.onSurfaceVariant) } else if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
+        route.startsWith("server/") -> ServerScreen(c, arg)
+        route == "servers" -> AllServersScreen(c)
+        route == "jump" -> JumpScreen(c)
+        route.startsWith("chat/") -> ChatScreen(c, arg, onBack = { nav.back() })
+        route == "mentions" -> MentionsScreen(c)
+        route.startsWith("search/") -> SearchScreen(c, arg)
+        route.startsWith("members/") -> MembersScreen(c, arg)
+        route.startsWith("pins/") -> PinsScreen(c, arg)
+        route.startsWith("forum/") -> ForumScreen(c, arg)
+        route.startsWith("threads/") -> ThreadsScreen(c, arg)
+        route == "friends" -> FriendsScreen(c)
+        route == "saved" -> SavedScreen(c)
+        route.startsWith("media/") -> MediaScreen(c, arg)
+        route == "settings" -> SettingsScreen(c)
+        route == "appearance" -> AppearanceScreen(c)
+        route == "plugins" -> PluginsScreen(c)
+        route.startsWith("plugin/") -> PluginPageScreen(c, arg)
+        route == "account" -> AccountScreen(c)
+        route == "privacy" -> PrivacyScreen(c)
+        route == "devices" -> DevicesScreen(c)
+        route == "connections" -> ConnectionsScreen(c)
+        route == "requests" -> RequestsScreen(c)
+        route == "me" -> MyProfileScreen(c)
+        route.startsWith("browse/") -> BrowseChannelsScreen(c, arg)
+        else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
     }
 }
 

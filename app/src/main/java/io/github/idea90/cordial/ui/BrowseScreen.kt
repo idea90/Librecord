@@ -106,11 +106,12 @@ fun BrowseScreen(c: DiscordClient) {
     LaunchedEffect(nav.place) { if (nav.place != "@me") nav.lastGuild = nav.place }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        val compact = LocalCompactLandscape.current
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             if (c.state != Gateway.State.CONNECTED) ConnectionBar(c.state)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (c.ready) ServerRail(c, nav, onGuildMenu = { guildMenu = it }, onJoin = { joinDialog = true })
-                else Spacer(Modifier.width(72.dp))
+                else Spacer(Modifier.width(if (compact) 60.dp else 72.dp))
                 Surface(
                     Modifier.weight(1f).fillMaxHeight().padding(top = 6.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -153,9 +154,10 @@ private fun ProfileBar(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
     val me = c.me
     val mentions = c.sortedDms().sumOf { c.mentions(it) } + c.guilds.sumOf { c.guildMentions(it) }
     val status = c.prefs.status
+    val compact = LocalCompactLandscape.current
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
-            Modifier.navigationBarsPadding().fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.navigationBarsPadding().fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -163,8 +165,8 @@ private fun ProfileBar(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (me != null) AvatarWithStatus(me, status, 40.dp)
-                else Icon(Icons2.Person, contentDescription = null, modifier = Modifier.size(40.dp))
+                if (me != null) AvatarWithStatus(me, status, if (compact) 32.dp else 40.dp)
+                else Icon(Icons2.Person, contentDescription = null, modifier = Modifier.size(if (compact) 32.dp else 40.dp))
                 Column(Modifier.weight(1f, fill = false).padding(start = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -211,7 +213,7 @@ private fun PanelSearch(
     onClick: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        modifier.height(if (LocalCompactLandscape.current) 36.dp else 40.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -240,6 +242,7 @@ private fun PanelSearch(
 
 @Composable
 private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
+    val compact = LocalCompactLandscape.current
     var query by rememberSaveable { mutableStateOf("") }
     var newChat by remember { mutableStateOf(false) }
     if (newChat) PickFriendsSheet(c) { newChat = false }
@@ -260,8 +263,8 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
     Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "head") {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = if (compact) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Messages", style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     PluginHeaderButtons(c)
                     IconButton(onClick = { nav.push("friends") }) {
                         BadgedBox(badge = { if (incoming > 0) Badge { Text(incoming.toString()) } }) {
@@ -271,11 +274,11 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
                 }
             }
             item(key = "search") {
-                PanelSearch(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(), "Search", query, { query = it })
+                PanelSearch(Modifier.padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 4.dp).fillMaxWidth(), "Search", query, { query = it })
             }
             item(key = "chips") {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val chipColors = FilterChipDefaults.filterChipColors(
@@ -460,8 +463,9 @@ private fun ServerRail(c: DiscordClient, nav: Nav, onGuildMenu: (String) -> Unit
     val entries: List<RailEntry> = if (dragKey != null) dragList else c.railEntries()
     val onPlace: (String) -> Unit = { nav.place = it }
 
+    val railWidth = if (LocalCompactLandscape.current) 60.dp else 72.dp
     androidx.compose.foundation.lazy.LazyColumn(
-        Modifier.width(72.dp).fillMaxHeight(),
+        Modifier.width(railWidth).fillMaxHeight(),
         state = listState,
         contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -680,6 +684,7 @@ private fun FolderChip(
 @Composable
 private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.compose.ui.unit.Dp, onGuildMenu: () -> Unit) {
     val banner = Cdn.guildBanner(g)
+    val compact = LocalCompactLandscape.current
     val online = c.onlineCount(g.id)
     val sub = listOfNotNull(
         g.memberCount.takeIf { it > 0 }?.let { "%,d Members".format(it) },
@@ -687,7 +692,7 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
         g.boosts.takeIf { it > 0 }?.let { if (it == 1) "1 Boost" else "$it Boosts" },
     ).joinToString(" • ")
     Column(Modifier.fillMaxWidth()) {
-        if (banner != null) {
+        if (banner != null && !compact) {
             AsyncImage(
                 model = banner, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(96.dp + top).clickable { nav.serverInfo = g.id },
@@ -695,11 +700,11 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
         } else if (top > 0.dp) Spacer(Modifier.height(top))
         Row(
             Modifier.fillMaxWidth().clickable(onClickLabel = "Server options", onClick = onGuildMenu)
-                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 2.dp),
+                .padding(start = 16.dp, end = 12.dp, top = if (compact) 6.dp else 12.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                g.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                g.name, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -708,7 +713,7 @@ private fun ServerHeader(c: DiscordClient, g: Guild, nav: Nav, top: androidx.com
             sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp),
         )
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = if (compact) 4.dp else 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PanelSearch(Modifier.weight(1f), "Search", onClick = { nav.push("search/${g.id}") })
             PluginHeaderButtons(c)
             IconButton(onClick = { nav.serverInfo = g.id }) { Icon(Icons2.PersonAdd, contentDescription = "Invite people") }

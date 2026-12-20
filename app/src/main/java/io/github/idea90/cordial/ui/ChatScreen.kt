@@ -170,6 +170,7 @@ fun ChatScreen(c: DiscordClient, channelId: String, onBack: () -> Unit) {
 @Composable
 private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, onBack: () -> Unit) {
     val nav = LocalNav.current
+    val compact = LocalCompactLandscape.current
     val messages = c.messagesOf(channelId)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -447,8 +448,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                     .statusBarsPadding(),
             ) {
                 FloatingSurface(
-                    Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp).fillMaxWidth().height(62.dp),
-                    shape = RoundedCornerShape(31.dp),
+                    Modifier.padding(start = 8.dp, end = 8.dp, top = if (compact) 4.dp else 6.dp).fillMaxWidth().height(if (compact) 48.dp else 62.dp),
+                    shape = RoundedCornerShape(if (compact) 24.dp else 31.dp),
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
@@ -457,8 +458,8 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         val dmWith = channel?.takeIf { it.type == ChannelType.DM }?.recipients?.firstOrNull()
                         if (dmWith != null) {
                             AvatarWithStatus(
-                                dmWith, c.presence[dmWith.id] ?: "offline", 36.dp,
-                                Modifier.padding(end = 10.dp).clickable { nav.openProfile(dmWith.id, null) },
+                                dmWith, c.presence[dmWith.id] ?: "offline", if (compact) 30.dp else 36.dp,
+                                Modifier.padding(end = if (compact) 8.dp else 10.dp).clickable { nav.openProfile(dmWith.id, null) },
                             )
                         }
                         Box(Modifier.weight(1f).padding(start = 2.dp)) {
@@ -869,6 +870,7 @@ private fun Composer(
     var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val value = if (tfv.text == text) tfv else TextFieldValue(text, TextRange(text.length))
     val set: (TextFieldValue) -> Unit = { tfv = it; onText(it.text) }
+    val compact = LocalCompactLandscape.current
     val context = LocalContext.current
     val latestValue by rememberUpdatedState(value)
     Surface(color = MaterialTheme.colorScheme.surface) {
@@ -973,7 +975,7 @@ private fun Composer(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (compact) 3.dp else 6.dp, bottom = if (compact) 5.dp else 10.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -981,16 +983,16 @@ private fun Composer(
                 val round = MaterialTheme.colorScheme.surfaceContainerHigh
                 if (editing == null && canAttach) {
                     FloatingSurface(
-                        Modifier.size(48.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        Modifier.size(if (compact) 44.dp else 48.dp),
+                        shape = RoundedCornerShape(if (compact) 16.dp else 18.dp),
                         elevation = 6.dp,
                         onClick = onAttach,
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Add, contentDescription = "Attach files") }
                 }
                 FloatingSurface(
-                    Modifier.weight(1f).heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    Modifier.weight(1f).heightIn(min = if (compact) 44.dp else 48.dp),
+                    shape = RoundedCornerShape(if (compact) 22.dp else 24.dp),
                     elevation = 6.dp,
                 ) {
                 TextField(
@@ -998,13 +1000,13 @@ private fun Composer(
                     onValueChange = set,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     maxLines = 6,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(if (compact) 22.dp else 24.dp),
                     trailingIcon = {
                         Row {
                             if (empty && editing == null && canAttach) {
-                                IconButton(onClick = onCamera) { Icon(Icons2.Camera, contentDescription = "Take a photo") }
+                                IconButton(onClick = onCamera, modifier = if (compact) Modifier.size(40.dp) else Modifier) { Icon(Icons2.Camera, contentDescription = "Take a photo") }
                             }
-                            IconButton(onClick = onEmoji) { Icon(Icons2.Emoji, contentDescription = "Emoji, GIFs and stickers") }
+                            IconButton(onClick = onEmoji, modifier = if (compact) Modifier.size(40.dp) else Modifier) { Icon(Icons2.Emoji, contentDescription = "Emoji, GIFs and stickers") }
                         }
                     },
                     colors = TextFieldDefaults.colors(
@@ -1013,7 +1015,7 @@ private fun Composer(
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 44.dp else 48.dp),
                 )
                 }
                 val sendShape = Shapes2.Cookie
@@ -1027,14 +1029,14 @@ private fun Composer(
                             containerColor = sendBg,
                             contentColor = sendFg,
                         ),
-                        modifier = Modifier.size(50.dp).clip(sendShape),
+                        modifier = Modifier.size(if (compact) 46.dp else 50.dp).clip(sendShape),
                     ) { Icon(Icons2.Mic, contentDescription = "Record a voice message") }
                 } else {
                     // Tap to send; hold to send without notifying anyone.
                     var silentMenu by remember { mutableStateOf(false) }
                     Box {
                         Box(
-                            Modifier.size(50.dp).clip(sendShape).background(if (empty) round else sendBg)
+                            Modifier.size(if (compact) 46.dp else 50.dp).clip(sendShape).background(if (empty) round else sendBg)
                                 .combinedClickable(
                                     enabled = !empty,
                                     onClickLabel = if (editing != null) "Save" else "Send",

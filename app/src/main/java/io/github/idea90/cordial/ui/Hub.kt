@@ -844,6 +844,7 @@ fun ChannelHeader(c: DiscordClient, ch: Channel, title: String, onBack: () -> Un
     val tone = rememberTone(c, ch.guildId)
     val g = c.guild(ch.guildId)
     val typing = WindowInsets.isImeVisible
+    val compact = LocalCompactLandscape.current
     val sub = when {
         ch.isThread -> ch.parentId?.let { c.channel(it)?.name }?.let { "Thread in #$it" }
         else -> listOfNotNull(g?.name, ch.guildId?.let { c.onlineCount(it) }?.takeIf { it > 0 }?.let { "%,d online".format(it) }).joinToString(" · ")
@@ -854,21 +855,21 @@ fun ChannelHeader(c: DiscordClient, ch: Channel, title: String, onBack: () -> Un
             modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(tone.container)
                 .statusBarsPadding()
-                .padding(bottom = if (typing) 4.dp else 10.dp),
+                .padding(bottom = if (typing) 2.dp else if (compact) 4.dp else 10.dp),
         ) {
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(if (compact) 44.dp else 56.dp).padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 Row(
                     Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable(enabled = g != null) { nav.serverInfo = g?.id }
-                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                        .padding(vertical = if (compact) 2.dp else 4.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(36.dp).clip(Shapes2.Clover).background(tone.card), contentAlignment = Alignment.Center) {
-                        if (ch.isThread) Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(18.dp))
-                        else Text("#", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Box(Modifier.size(if (compact) 30.dp else 36.dp).clip(Shapes2.Clover).background(tone.card), contentAlignment = Alignment.Center) {
+                        if (ch.isThread) Icon(Icons2.Thread, contentDescription = null, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
+                        else Text("#", fontSize = if (compact) 15.sp else 17.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
+                        Text(title, fontSize = if (compact) 16.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = if (compact) 19.sp else 22.sp)
                         if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.labelMedium, color = tone.onMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -879,16 +880,16 @@ fun ChannelHeader(c: DiscordClient, ch: Channel, title: String, onBack: () -> Un
             // While typing, the keyboard takes the room, so the tabs step aside.
             if (!typing) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (compact) 10.dp else 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
                 ) {
-                    HeaderTab("Chat", true, tone) {}
+                    HeaderTab("Chat", true, tone, compact = compact) {}
                     if (!ch.isThread) {
                         val threads = c.threadsOf(ch).count { !it.archived }
-                        HeaderTab(if (threads > 0) "Threads $threads" else "Threads", false, tone) { nav.push("threads/${ch.id}") }
+                        HeaderTab(if (threads > 0) "Threads $threads" else "Threads", false, tone, compact = compact) { nav.push("threads/${ch.id}") }
                     }
-                    HeaderTab("Pinned", false, tone) { nav.push("pins/${ch.id}") }
-                    HeaderTab("Media", false, tone) { nav.push("media/${ch.id}") }
+                    HeaderTab("Pinned", false, tone, compact = compact) { nav.push("pins/${ch.id}") }
+                    HeaderTab("Media", false, tone, compact = compact) { nav.push("media/${ch.id}") }
                 }
             }
             if (c.state != Gateway.State.CONNECTED) {
@@ -899,12 +900,12 @@ fun ChannelHeader(c: DiscordClient, ch: Channel, title: String, onBack: () -> Un
 }
 
 @Composable
-private fun HeaderTab(label: String, selected: Boolean, tone: Tone, onClick: () -> Unit) {
+private fun HeaderTab(label: String, selected: Boolean, tone: Tone, compact: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp))
+        Modifier.clip(RoundedCornerShape(if (compact) 11.dp else 14.dp))
             .background(if (selected) tone.card else tone.on.copy(alpha = 0.08f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 3.dp else 6.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tone.on)
     }

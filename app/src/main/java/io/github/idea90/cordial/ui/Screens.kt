@@ -689,7 +689,8 @@ fun SettingsScreen(c: DiscordClient) {
     val p = c.prefs
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        val compact = LocalCompactLandscape.current
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = if (compact) 2.dp else 4.dp)) {
             IconButton(onClick = { nav.back() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
@@ -698,9 +699,9 @@ fun SettingsScreen(c: DiscordClient) {
             item {
                 Text(
                     "Settings",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 16.dp),
+                    modifier = Modifier.padding(start = 24.dp, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 8.dp else 16.dp),
                 )
             }
             item {

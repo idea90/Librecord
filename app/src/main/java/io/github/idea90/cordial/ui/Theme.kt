@@ -71,6 +71,9 @@ data class Look(
 
 val LocalLook = staticCompositionLocalOf { Look() }
 
+/** True on a short, wide window such as a phone in landscape. */
+val LocalCompactLandscape = staticCompositionLocalOf { false }
+
 fun Int.toAccentColor(): Color = Color(0xFF000000 or (this.toLong() and 0xFFFFFF))
 
 /** A full color scheme grown from one accent color. [tint] is how much the accent colors the backgrounds. */
