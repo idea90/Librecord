@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import io.github.idea90.cordial.data.Cdn
+import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.data.User
 
 @Composable
@@ -60,6 +61,16 @@ fun IconOrInitials(url: String?, name: String, size: Dp, shape: Shape, modifier:
 
 fun initials(name: String): String =
     name.split(' ', '-', '_').filter { it.isNotBlank() }.take(3).joinToString("") { it.take(1) }.ifBlank { "?" }
+
+/** Marks every chat read and says how many were caught up. */
+internal fun markEverythingRead(c: DiscordClient) {
+    val n = c.markEverythingRead()
+    c.notice = when (n) {
+        0 -> "Nothing unread."
+        1 -> "Marked 1 chat as read."
+        else -> "Marked $n chats as read."
+    }
+}
 
 /** A small round dot that marks unread things. */
 @Composable

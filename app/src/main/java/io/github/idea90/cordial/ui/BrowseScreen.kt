@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -265,6 +266,9 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = if (compact) 4.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Messages", style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { markEverythingRead(c) }) {
+                        Icon(Icons.Filled.Check, contentDescription = "Mark all as read")
+                    }
                     PluginHeaderButtons(c)
                     IconButton(onClick = { nav.push("friends") }) {
                         BadgedBox(badge = { if (incoming > 0) Badge { Text(incoming.toString()) } }) {

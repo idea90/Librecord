@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -418,6 +419,7 @@ private fun HubHeader(c: DiscordClient, nav: Nav, onAccount: () -> Unit) {
                 HubChip("Mentions", mentions, Shapes2.Sunny, Color(0xFF6A2A40), Icons2.At) { nav.push("mentions") }
                 HubChip("Friends", requests, Shapes2.Clover, Color(0xFF1F5A53), Icons2.People) { nav.push("friends") }
                 HubChip("Saved", saved, Shapes2.Squircle, Color(0xFF6B4F1D), Icons2.Bookmark) { nav.push("saved") }
+                HubChip("Read all", 0, Shapes2.Squircle, Color(0xFF2B3F6B), Icons.Filled.Check) { markEverythingRead(c) }
                 // Plugin buttons sit with the other shortcuts.
                 for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.HOME }) {
                     HubChip(b.label, 0, Shapes2.Squircle, Color(0xFF2B3F6B), pluginIcon(b.icon)) { io.github.idea90.cordial.plugins.Scripts.click(b, null, null, null) }

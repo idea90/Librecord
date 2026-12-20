@@ -265,6 +265,10 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (!voice) SheetItem("Mark as read") { c.markAllRead(listOf(ch) + if (ch.isDm) emptyList() else c.threadsOf(ch)); onClose() }
+        if (!voice && ch.guildId != null) SheetItem("Mark server as read") {
+            c.guild(ch.guildId)?.let { c.markGuildRead(it) }
+            onClose()
+        }
         // Buttons plugins added for chats.
         for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.CHAT }) {
             SheetItem(b.label, pluginIcon(b.icon)) { io.github.idea90.cordial.plugins.Scripts.click(b, ch.id, null, ch.guildId); onClose() }

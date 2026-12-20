@@ -45,36 +45,6 @@ object BuiltInPlugins {
         """
         /* @librecord {
           "librecord": 1,
-          "id": "librecord.read-all",
-          "name": "Read all",
-          "author": "Librecord",
-          "version": "1.0",
-          "description": "Adds a Read all button to the home screen that marks every server and DM as read, and a Read server button in chats.",
-          "permissions": ["read_state"]
-        } */
-        lc.addButton({
-          id: 'read-all', slot: 'home', label: 'Read all', icon: 'check',
-          onClick: function () {
-            var n = lc.markAllRead();
-            lc.toast(n === 0 ? 'Nothing unread.' : 'Marked ' + n + (n === 1 ? ' chat' : ' chats') + ' as read.');
-          }
-        });
-        lc.addButton({
-          id: 'read-here', slot: 'chat', label: 'Read server', icon: 'check',
-          onClick: function (ctx) {
-            if (ctx.guildId) {
-              var n = lc.markAllRead(ctx.guildId);
-              lc.toast(n === 0 ? 'Nothing unread here.' : 'Marked ' + n + ' channels as read.');
-            } else {
-              lc.markRead(ctx.channelId);
-              lc.toast('Marked as read.');
-            }
-          }
-        });
-        """,
-        """
-        /* @librecord {
-          "librecord": 1,
           "id": "librecord.notes",
           "name": "Quick notes",
           "author": "Librecord",

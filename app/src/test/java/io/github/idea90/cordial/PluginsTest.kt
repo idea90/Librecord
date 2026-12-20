@@ -13,7 +13,7 @@ import org.junit.Test
 
 class PluginsTest {
     @Test fun builtInsAllParse() {
-        assertEquals(8, BuiltInPlugins.all.size)
+        assertEquals(7, BuiltInPlugins.all.size)
         assertTrue(BuiltInPlugins.all.all { it.builtIn })
         assertEquals(BuiltInThemes.all.size, BuiltInThemes.all.map { it.id }.toSet().size)
     }

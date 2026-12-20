@@ -1084,6 +1084,14 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     fun markGuildRead(g: Guild) = markAllRead(g.channels + g.threads)
 
+    /** Marks every server, thread and DM read. Returns how many chats had something new. */
+    fun markEverythingRead(): Int {
+        val channels = (guilds.flatMap { it.channels + it.threads } + dms).distinctBy { it.id }
+        val count = channels.count { isUnread(it) || mentions(it) > 0 }
+        markAllRead(channels)
+        return count
+    }
+
     // ---- Notifications settings ----
 
     private fun applySettingsLocally(guildId: String?, change: (GuildSettings) -> GuildSettings) {
