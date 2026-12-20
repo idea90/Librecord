@@ -17,6 +17,7 @@ import io.github.idea90.cordial.data.Guild
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 /** Samples a dominant accent color (0xRRGGBB) from a server icon using Coil. */
 object AutoPalette {
@@ -88,14 +89,14 @@ object AutoPalette {
         }
 
         return if (best >= 0 && bestW > 0.0) {
-            val r = (sumR[best] / bestW).toInt().coerceIn(0, 255)
-            val g = (sumG[best] / bestW).toInt().coerceIn(0, 255)
-            val b = (sumB[best] / bestW).toInt().coerceIn(0, 255)
+            val r = (sumR[best] / bestW).roundToInt().coerceIn(0, 255)
+            val g = (sumG[best] / bestW).roundToInt().coerceIn(0, 255)
+            val b = (sumB[best] / bestW).roundToInt().coerceIn(0, 255)
             (r shl 16) or (g shl 8) or b
         } else {
-            val r = (grayR / grayCount).toInt().coerceIn(0, 255)
-            val g = (grayG / grayCount).toInt().coerceIn(0, 255)
-            val b = (grayB / grayCount).toInt().coerceIn(0, 255)
+            val r = (grayR.toDouble() / grayCount).roundToInt().coerceIn(0, 255)
+            val g = (grayG.toDouble() / grayCount).roundToInt().coerceIn(0, 255)
+            val b = (grayB.toDouble() / grayCount).roundToInt().coerceIn(0, 255)
             (r shl 16) or (g shl 8) or b
         }
     }
