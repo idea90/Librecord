@@ -115,7 +115,10 @@ class MainActivity : ComponentActivity() {
                         onToken = { c.signIn(it) },
                         onCancel = { c.addingAccount = false },
                     )
-                    else -> Home(c, pendingChannel, onOpened = { pendingChannel = null })
+                    else -> Box(Modifier.fillMaxSize()) {
+                        Home(c, pendingChannel, onOpened = { pendingChannel = null })
+                        VoiceBar(c, Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
             }

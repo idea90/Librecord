@@ -163,6 +163,9 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     private val appContext: Context = context.applicationContext
 
+    /** Voice channels and calls you join from this phone. */
+    val voice = io.github.idea90.cordial.voice.VoiceManager({ op, d -> gateway?.sendOp(op, d) }, { me?.id }, userAgent)
+
     init {
         if (token != null) start()
         io.github.idea90.cordial.notify.NowPlaying.onChange = { nowPlayingChanged() }
@@ -2227,6 +2230,10 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val v = readVoice(d)
                 d.optJSONObject("member")?.optJSONObject("user")?.let { val u = Parse.user(it); scope.launch { users[u.id] = u } }
                 scope.launch { if (v == null) voiceStates.remove("$gid:$uid") else voiceStates["$gid:$uid"] = v }
+                scope.launch { voice.onVoiceStateUpdate(d) }
+            }
+            "VOICE_SERVER_UPDATE" -> {
+                scope.launch { voice.onVoiceServerUpdate(d) }
             }
         }
     }

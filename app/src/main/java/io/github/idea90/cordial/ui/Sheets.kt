@@ -265,6 +265,13 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        if (voice && ch.type == ChannelType.VOICE) {
+            val inHere = c.voice.status?.channelId == ch.id
+            SheetItem(if (inHere) "Leave voice" else "Join voice", Icons2.Volume, sub = if (inHere) null else "Early test: connects you, no sound yet.") {
+                if (inHere) c.voice.leave() else c.voice.join(ch.guildId, ch.id)
+                onClose()
+            }
+        }
         if (!voice) SheetItem("Mark as read") { c.markAllRead(listOf(ch) + if (ch.isDm) emptyList() else c.threadsOf(ch)); onClose() }
         if (!voice && ch.guildId != null) SheetItem("Mark server as read") {
             c.guild(ch.guildId)?.let { c.markGuildRead(it) }
