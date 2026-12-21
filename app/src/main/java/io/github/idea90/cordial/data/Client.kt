@@ -1281,7 +1281,7 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     /** True when you have any of the permissions that open Server settings. */
     fun canManageServer(g: Guild): Boolean = canGuild(
-        g, Permissions.MANAGE_GUILD or Permissions.MANAGE_ROLES or Permissions.MANAGE_CHANNELS or Permissions.BAN_MEMBERS,
+        g, Permissions.MANAGE_GUILD or Permissions.MANAGE_ROLES or Permissions.MANAGE_CHANNELS or Permissions.BAN_MEMBERS or Permissions.VIEW_AUDIT_LOG,
     )
 
     /** Where your highest role sits; owners sit above everything. */
@@ -1336,7 +1336,7 @@ class DiscordClient(context: Context, val userAgent: String) {
             val o = r.editGuild(guildId, body)
             updateGuild(guildId) { g ->
                 g.copy(
-                    name = o.optString("name", g.name), icon = o.str("icon"),
+                    name = o.optString("name", g.name), icon = o.str("icon"), banner = o.str("banner"),
                     description = o.str("description"), defaultNotifications = o.optInt("default_message_notifications", g.defaultNotifications),
                 )
             }
@@ -1395,6 +1395,41 @@ class DiscordClient(context: Context, val userAgent: String) {
             val list = if (allow == 0L && deny == 0L && targetId != ch.guildId) rest else rest + Overwrite(targetId, type, allow, deny)
             putChannel((channel(ch.id) ?: ch).copy(overwrites = list))
         }
+
+    /** Moves a role one place up ([up]) or down among the roles you can change. */
+    fun moveRole(guildId: String, roleId: String, up: Boolean) {
+        val g = guild(guildId) ?: return
+        val list = g.roles.filter { it.id != g.id }.sortedWith(compareBy({ it.position }, { it.id })).toMutableList()
+        val i = list.indexOfFirst { it.id == roleId }
+        val j = if (up) i + 1 else i - 1
+        if (i < 0 || j !in list.indices) return
+        if (list[j].position >= myTopRole(g) || list[i].position >= myTopRole(g)) { notice = "You can only move roles below your highest role."; return }
+        java.util.Collections.swap(list, i, j)
+        val order = list.mapIndexed { k, r -> r.id to k + 1 }
+        val pos = order.toMap()
+        updateGuild(guildId) { gg -> gg.copy(roles = gg.roles.map { r -> pos[r.id]?.let { r.copy(position = it) } ?: r }) }
+        chatAction("Couldn't move the role") { it.reorderRoles(guildId, order) }
+    }
+
+    /** Moves a channel one place up or down among the channels next to it (same category, same kind). */
+    fun moveChannel(ch: Channel, up: Boolean) {
+        val gid = ch.guildId ?: return
+        val g = guild(gid) ?: return
+        fun voiceish(c: Channel) = c.type == ChannelType.VOICE || c.type == ChannelType.STAGE
+        val siblings = g.channels.filter {
+            if (ch.type == ChannelType.CATEGORY) it.type == ChannelType.CATEGORY
+            else it.type != ChannelType.CATEGORY && it.parentId == ch.parentId && voiceish(it) == voiceish(ch)
+        }.sortedWith(compareBy({ it.position }, { it.id })).toMutableList()
+        val i = siblings.indexOfFirst { it.id == ch.id }
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in siblings.indices) return
+        java.util.Collections.swap(siblings, i, j)
+        val base = siblings.minOf { it.position }.coerceAtLeast(0)
+        val order = siblings.mapIndexed { k, c -> c.id to base + k }
+        val pos = order.toMap()
+        updateGuild(gid) { gg -> gg.copy(channels = gg.channels.map { c -> pos[c.id]?.let { c.copy(position = it) } ?: c }) }
+        chatAction("Couldn't move the channel") { it.reorderChannels(gid, order) }
+    }
 
     fun createGuild(name: String, done: (String) -> Unit = {}) {
         var id: String? = null

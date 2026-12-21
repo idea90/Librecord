@@ -610,6 +610,21 @@ class Rest(private val token: String, private val userAgent: String) {
         call { request("/channels/$channelId/permissions/$targetId").delete().build() }
     }
 
+    /** New positions for roles, as [{ id, position }]. */
+    suspend fun reorderRoles(guildId: String, order: List<Pair<String, Int>>) {
+        val a = JSONArray().also { arr -> order.forEach { (id, p) -> arr.put(JSONObject().put("id", id).put("position", p)) } }
+        call { request("/guilds/$guildId/roles").patch(a.toString().toRequestBody(json)).build() }
+    }
+
+    /** New positions for channels, as [{ id, position }]. */
+    suspend fun reorderChannels(guildId: String, order: List<Pair<String, Int>>) {
+        val a = JSONArray().also { arr -> order.forEach { (id, p) -> arr.put(JSONObject().put("id", id).put("position", p)) } }
+        call { request("/guilds/$guildId/channels").patch(a.toString().toRequestBody(json)).build() }
+    }
+
+    suspend fun auditLog(guildId: String, before: String?): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/audit-logs?limit=50" + (before?.let { "&before=$it" } ?: "")).get().build() })
+
     suspend fun createGuild(name: String, icon: String?): JSONObject {
         val body = JSONObject().put("name", name)
         icon?.let { body.put("icon", it) }

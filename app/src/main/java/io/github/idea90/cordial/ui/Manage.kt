@@ -28,6 +28,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -265,7 +270,12 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
     val manageRoles = c.canGuild(g, Permissions.MANAGE_ROLES)
     val bans = c.canGuild(g, Permissions.BAN_MEMBERS)
     var dialog by remember { mutableStateOf(0) }
-    SettingsPage("Server settings") {
+    var reorder by remember { mutableStateOf(false) }
+    // 1 icon, 2 banner: picking a picture for it.
+    var picking by remember { mutableStateOf(0) }
+    SettingsPage("Server settings", actions = {
+        if (manageRoles || manageChannels) TextButton(onClick = { reorder = !reorder }) { Text(if (reorder) "Done" else "Reorder", fontWeight = FontWeight.Bold) }
+    }) {
         item {
             Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconOrInitials(io.github.idea90.cordial.data.Cdn.guildIcon(g), g.name, 40.dp, RoundedCornerShape(12.dp))
@@ -276,6 +286,9 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
             SettingsGroup("Overview") {
                 NiceRow(Icons2.Edit, "Name", g.name, SetTone.Primary) { dialog = 1 }
                 NiceRow(Icons2.Rules, "Description", g.description?.ifBlank { null } ?: "None", SetTone.Primary) { dialog = 2 }
+                NiceRow(Icons2.Camera, "Icon", if (g.icon == null) "None" else "Tap to change", SetTone.Primary) { picking = 1 }
+                if (g.icon != null) NiceRow(Icons.Filled.Close, "Remove icon", null, SetTone.Error) { c.editGuild(guildId, JSONObject().put("icon", JSONObject.NULL)) }
+                NiceRow(Icons2.Palette, "Banner", if (g.banner == null) "Needs server boost level 2" else "Tap to change", SetTone.Primary) { picking = 2 }
                 NiceChoice(
                     Icons2.Bell, "Default notifications", "For people who haven't picked their own.", SetTone.Secondary,
                     listOf(0 to "All messages", 1 to "Only @mentions"), g.defaultNotifications.coerceIn(0, 1),
@@ -285,6 +298,12 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
         if (bans) item {
             SettingsGroup("Moderation") {
                 NiceRow(Icons2.Shield, "Bans", "People banned from this server", SetTone.Error) { nav.push("bans/$guildId") }
+                if (c.canGuild(g, Permissions.VIEW_AUDIT_LOG)) NiceRow(Icons2.Rules, "Audit log", "Who changed what, and when", SetTone.Secondary) { nav.push("audit/$guildId") }
+            }
+        }
+        if (!bans && c.canGuild(g, Permissions.VIEW_AUDIT_LOG)) item {
+            SettingsGroup("Moderation") {
+                NiceRow(Icons2.Rules, "Audit log", "Who changed what, and when", SetTone.Secondary) { nav.push("audit/$guildId") }
             }
         }
         if (manageRoles) item {
@@ -300,8 +319,12 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
                             else -> null
                         },
                         SetTone.Secondary,
-                        trailing = { Box(Modifier.size(14.dp).clip(CircleShape).background(dot)) },
-                    ) { nav.push("role/$guildId/${r.id}") }
+                        trailing = {
+                            if (reorder && r.id != g.id) MoveButtons({ c.moveRole(guildId, r.id, true) }, { c.moveRole(guildId, r.id, false) })
+                            else Box(Modifier.size(14.dp).clip(CircleShape).background(dot))
+                        },
+                        onClick = if (reorder) null else ({ nav.push("role/$guildId/${r.id}") }),
+                    )
                 }
             }
         }
@@ -314,13 +337,37 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
                         channelIcon(ch), if (cat) ch.name.uppercase() else ch.name,
                         if (!cat) g.channels.firstOrNull { it.id == ch.parentId }?.name else "Category",
                         if (cat) SetTone.Secondary else SetTone.Primary,
-                    ) { nav.push("editch/${ch.id}") }
+                        trailing = if (reorder) ({ MoveButtons({ c.moveChannel(ch, true) }, { c.moveChannel(ch, false) }) }) else null,
+                        onClick = if (reorder) null else ({ nav.push("editch/${ch.id}") }),
+                    )
                 }
             }
         }
-        if (!manageGuild && !manageChannels && !manageRoles && !bans) item {
+        if (!manageGuild && !manageChannels && !manageRoles && !bans && !c.canGuild(g, Permissions.VIEW_AUDIT_LOG)) item {
             Text("You don't have permission to change this server.", modifier = Modifier.padding(24.dp))
         }
+    }
+    if (picking != 0) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val banner = picking == 2
+        MediaPickerSheet(
+            onDismiss = { picking = 0 },
+            onPicked = pick@{ picked ->
+                val item = picked.firstOrNull() ?: run { picking = 0; return@pick }
+                picking = 0
+                scope.launch {
+                    val data = withContext(Dispatchers.IO) {
+                        if (banner) imageDataUri(context, item.uri, item.mime, 960, 540) else imageDataUri(context, item.uri, item.mime, 512, 512)
+                    }
+                    if (data == null) c.notice = "Couldn't read that picture."
+                    else c.editGuild(guildId, JSONObject().put(if (banner) "banner" else "icon", data))
+                }
+            },
+            max = 1,
+            imagesOnly = true,
+            title = if (banner) "Server banner" else "Server icon",
+        )
     }
     when (dialog) {
         1 -> TextFieldDialog("Server name", "Name", g.name, max = 100, onClose = { dialog = 0 }) {
@@ -333,6 +380,15 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
         4 -> TextFieldDialog("Create role", "Role name", "new role", max = 100, confirm = "Create", onClose = { dialog = 0 }) { name ->
             c.createRole(guildId, name) { nav.push("role/$guildId/${it.id}") }
         }
+    }
+}
+
+/** Up and down arrows for reordering. */
+@Composable
+private fun MoveButtons(onUp: () -> Unit, onDown: () -> Unit) {
+    Row {
+        androidx.compose.material3.IconButton(onClick = onUp) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up") }
+        androidx.compose.material3.IconButton(onClick = onDown) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down") }
     }
 }
 
@@ -720,4 +776,139 @@ fun CreateServerDialog(c: DiscordClient, onClose: () -> Unit, onMade: (String) -
         confirmButton = { TextButton(enabled = name.trim().length >= 2, onClick = { onClose(); c.createGuild(name, onMade) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+}
+
+// ---------- Audit log ----------
+
+private val auditActions = mapOf(
+    1 to "updated the server",
+    10 to "created channel", 11 to "updated channel", 12 to "deleted channel",
+    13 to "added permissions in", 14 to "changed permissions in", 15 to "removed permissions in",
+    20 to "kicked", 21 to "pruned members", 22 to "banned", 23 to "unbanned",
+    24 to "updated member", 25 to "changed roles of", 26 to "moved in voice", 27 to "disconnected from voice", 28 to "added the bot",
+    30 to "created role", 31 to "updated role", 32 to "deleted role",
+    40 to "created an invite", 41 to "updated an invite", 42 to "deleted an invite",
+    50 to "created a webhook", 51 to "updated a webhook", 52 to "deleted a webhook",
+    60 to "added emoji", 61 to "updated emoji", 62 to "deleted emoji",
+    72 to "deleted a message by", 73 to "bulk deleted messages", 74 to "pinned a message by", 75 to "unpinned a message by",
+    80 to "added an integration", 81 to "updated an integration", 82 to "removed an integration",
+    90 to "added a sticker", 91 to "updated a sticker", 92 to "deleted a sticker",
+    100 to "created event", 101 to "updated event", 102 to "deleted event",
+    110 to "created thread", 111 to "updated thread", 112 to "deleted thread",
+    121 to "changed command permissions",
+    140 to "created AutoMod rule", 141 to "updated AutoMod rule", 142 to "deleted AutoMod rule",
+    143 to "AutoMod blocked a message by", 144 to "AutoMod flagged a message by", 145 to "AutoMod timed out",
+)
+
+private class AuditEntry(val id: String, val who: User?, val text: String, val reason: String?, val details: List<String>)
+
+/** "name: old → new" lines for an entry's changes, skipping long or unreadable values. */
+private fun auditChanges(o: JSONObject): List<String> {
+    val a = o.optJSONArray("changes") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { i ->
+        val ch = a.optJSONObject(i) ?: return@mapNotNull null
+        val key = ch.optString("key").replace('_', ' ')
+        fun v(k: String): String? = ch.opt(k)?.takeIf { it != JSONObject.NULL }?.let { x ->
+            when (x) {
+                is org.json.JSONArray -> (0 until x.length()).mapNotNull { x.optJSONObject(it)?.optString("name") }.joinToString().ifBlank { null }
+                is JSONObject -> null
+                else -> x.toString().take(80)
+            }
+        }
+        val old = v("old_value")
+        val new = v("new_value")
+        when {
+            key == "\$add" -> new?.let { "added $it" }
+            key == "\$remove" -> new?.let { "removed $it" }
+            old == null && new == null -> null
+            old == null -> "$key: $new"
+            new == null -> "$key: $old → none"
+            else -> "$key: $old → $new"
+        }
+    }.take(8)
+}
+
+/** Route "audit/{guildId}": the newest changes first, 50 at a time. */
+@Composable
+fun AuditLogScreen(c: DiscordClient, guildId: String) {
+    val nav = LocalNav.current
+    val g = c.guild(guildId)
+    val entries = remember { androidx.compose.runtime.mutableStateListOf<AuditEntry>() }
+    var loading by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun load() {
+        if (loading || done) return
+        loading = true
+        scope.launch {
+            try {
+                val o = c.api { it.auditLog(guildId, entries.lastOrNull()?.id) }
+                val users = HashMap<String, User>()
+                o.optJSONArray("users")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { Parse.user(it) }?.let { users[it.id] = it } }
+                val a = o.optJSONArray("audit_log_entries")
+                val list = (0 until (a?.length() ?: 0)).mapNotNull { i ->
+                    val e = a!!.optJSONObject(i) ?: return@mapNotNull null
+                    val type = e.optInt("action_type")
+                    val target = e.optString("target_id").takeIf { it.isNotBlank() && it != "null" }
+                    val changes = e.optJSONArray("changes")
+                    val timedOut = type == 24 && changes != null && (0 until changes.length()).any { changes.optJSONObject(it)?.optString("key") == "communication_disabled_until" }
+                    val targetName = target?.let { t ->
+                        users[t]?.displayName ?: c.user(t)?.displayName
+                            ?: g?.channels?.firstOrNull { it.id == t }?.let { "#" + it.name }
+                            ?: g?.roles?.firstOrNull { it.id == t }?.name
+                            ?: c.channel(t)?.let { "#" + it.name }
+                    }
+                    val verb = if (timedOut) "changed the timeout of" else auditActions[type] ?: "did action $type to"
+                    AuditEntry(
+                        id = e.optString("id"),
+                        who = users[e.optString("user_id")] ?: c.user(e.optString("user_id")),
+                        text = verb + (targetName?.let { " $it" } ?: ""),
+                        reason = e.optString("reason").takeIf { it.isNotBlank() && it != "null" },
+                        details = auditChanges(e),
+                    )
+                }
+                entries.addAll(list)
+                if (list.size < 50) done = true
+            } catch (e: Exception) {
+                done = true
+                c.notice = c.errorText(e, "Couldn't load the audit log")
+            }
+            loading = false
+        }
+    }
+    LaunchedEffect(guildId) { load() }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxSize()) {
+            BackBar("Audit log", subtitle = g?.name, onBack = { nav.back() })
+            if (entries.isEmpty()) CenterNote(if (done) "Nothing in the audit log." else "", loading = !done)
+            else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+                items(entries, key = { it.id }) { e ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        if (e.who != null) Avatar(e.who, 36.dp) else Box(Modifier.size(36.dp).clip(CircleShape).background(OfflineGray))
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+                                    append(e.who?.displayName ?: "Someone")
+                                    pop()
+                                    append(" ")
+                                    append(e.text)
+                                },
+                            )
+                            val ms = (e.id.toLongOrNull() ?: 0L).shr(22) + 1_420_070_400_000L
+                            Text(whenText(ms), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            e.reason?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp)) }
+                            for (d in e.details) Text(d, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if (!done) item(key = "more") {
+                    LaunchedEffect(entries.size) { load() }
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+        }
+    }
 }
