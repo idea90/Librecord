@@ -558,7 +558,9 @@ fun AllServersScreen(c: DiscordClient) {
     var guildMenu by remember { mutableStateOf<String?>(null) }
     var joinDialog by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }) { code -> joinDialog = false; nav.invite = code }
+    var createDialog by remember { mutableStateOf(false) }
+    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }, onCreate = { joinDialog = false; createDialog = true }) { code -> joinDialog = false; nav.invite = code }
+    if (createDialog) CreateServerDialog(c, onClose = { createDialog = false }) { id -> nav.push("server/$id") }
 
     val entries = c.railEntries()
     val all = c.guilds

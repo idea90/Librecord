@@ -19,6 +19,11 @@ data class Role(
     val permissions: Long,
     val position: Int,
     val color: Int,
+    /** Shown apart in the member list. */
+    val hoist: Boolean = false,
+    val mentionable: Boolean = false,
+    /** Run by a bot or integration; can't be given out by hand. */
+    val managed: Boolean = false,
 )
 
 data class Overwrite(

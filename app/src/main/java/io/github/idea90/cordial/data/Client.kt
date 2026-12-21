@@ -1271,6 +1271,138 @@ class DiscordClient(context: Context, val userAgent: String) {
         done()
     }) { it.closeChannel(ch.id) }
 
+    // ---- Moderation and server management ----
+
+    /** True when you have [bit] server-wide in [g] (owners and admins have everything). */
+    fun canGuild(g: Guild, bit: Long): Boolean {
+        val myId = me?.id ?: return false
+        return Permissions.base(g, myId) and bit != 0L
+    }
+
+    /** True when you have any of the permissions that open Server settings. */
+    fun canManageServer(g: Guild): Boolean = canGuild(
+        g, Permissions.MANAGE_GUILD or Permissions.MANAGE_ROLES or Permissions.MANAGE_CHANNELS or Permissions.BAN_MEMBERS,
+    )
+
+    /** Where your highest role sits; owners sit above everything. */
+    fun myTopRole(g: Guild): Int {
+        if (g.ownerId == me?.id) return Int.MAX_VALUE
+        val mine = g.myRoles ?: return 0
+        return g.roles.filter { it.id in mine }.maxOfOrNull { it.position } ?: 0
+    }
+
+    /** True when you rank above [userId] here, so you can kick, ban, time them out or change their roles. */
+    fun outranks(g: Guild, userId: String, roles: List<String>?): Boolean {
+        val myId = me?.id ?: return false
+        if (userId == myId || userId == g.ownerId) return false
+        if (g.ownerId == myId) return true
+        val theirs = roles ?: member(g.id, userId)?.roles.orEmpty()
+        val top = g.roles.filter { it.id in theirs }.maxOfOrNull { it.position } ?: 0
+        return myTopRole(g) > top
+    }
+
+    fun kick(guildId: String, userId: String, reason: String?, done: () -> Unit = {}) =
+        chatAction("Couldn't kick them", done = { notice = "Kicked."; done() }) { it.kick(guildId, userId, reason) }
+
+    fun ban(guildId: String, userId: String, deleteSeconds: Int, reason: String?, done: () -> Unit = {}) =
+        chatAction("Couldn't ban them", done = { notice = "Banned."; done() }) { it.ban(guildId, userId, deleteSeconds, reason) }
+
+    fun unban(guildId: String, userId: String, done: () -> Unit = {}) =
+        chatAction("Couldn't unban them", done = { notice = "Unbanned."; done() }) { it.unban(guildId, userId) }
+
+    /** Times someone out for [seconds], or lifts it when [seconds] is 0. */
+    fun timeout(guildId: String, userId: String, seconds: Long, reason: String?, done: () -> Unit = {}) =
+        chatAction(if (seconds > 0) "Couldn't time them out" else "Couldn't remove the timeout", done = {
+            notice = if (seconds > 0) "Timed out." else "Timeout removed."
+            done()
+        }) { r ->
+            val until: Any = if (seconds > 0) java.time.Instant.now().plusSeconds(seconds).toString() else JSONObject.NULL
+            r.editMember(guildId, userId, JSONObject().put("communication_disabled_until", until), reason)
+        }
+
+    fun setMemberRoles(guildId: String, userId: String, roles: List<String>, done: () -> Unit = {}) =
+        chatAction("Couldn't change their roles", done = { notice = "Roles saved."; done() }) { r ->
+            Parse.member(r.editMember(guildId, userId, JSONObject().put("roles", JSONArray(roles))))?.let { members["$guildId:$userId"] = it }
+        }
+
+    fun setMemberNick(guildId: String, userId: String, nick: String) =
+        chatAction("Couldn't change their nickname", done = { notice = "Nickname changed." }) { r ->
+            Parse.member(r.editMember(guildId, userId, JSONObject().put("nick", nick.trim().ifBlank { JSONObject.NULL })))
+                ?.let { members["$guildId:$userId"] = it }
+        }
+
+    fun editGuild(guildId: String, body: JSONObject, done: () -> Unit = {}) =
+        chatAction("Couldn't save the server", done = { notice = "Server saved."; done() }) { r ->
+            val o = r.editGuild(guildId, body)
+            updateGuild(guildId) { g ->
+                g.copy(
+                    name = o.optString("name", g.name), icon = o.str("icon"),
+                    description = o.str("description"), defaultNotifications = o.optInt("default_message_notifications", g.defaultNotifications),
+                )
+            }
+        }
+
+    fun createRole(guildId: String, name: String, done: (Role) -> Unit = {}) {
+        var made: Role? = null
+        chatAction("Couldn't make the role", done = { made?.let(done) }) { r ->
+            val role = Parse.role(r.createRole(guildId, JSONObject().put("name", name.trim().ifBlank { "new role" })))
+            updateGuild(guildId) { g -> g.copy(roles = g.roles.filter { it.id != role.id } + role) }
+            made = role
+        }
+    }
+
+    fun editRole(guildId: String, roleId: String, body: JSONObject, done: () -> Unit = {}) =
+        chatAction("Couldn't save the role", done = { notice = "Role saved."; done() }) { r ->
+            val role = Parse.role(r.editRole(guildId, roleId, body))
+            updateGuild(guildId) { g -> g.copy(roles = g.roles.filter { it.id != role.id } + role) }
+        }
+
+    fun deleteRole(guildId: String, roleId: String, done: () -> Unit = {}) =
+        chatAction("Couldn't delete the role", done = { notice = "Role deleted."; done() }) { r ->
+            r.deleteRole(guildId, roleId)
+            updateGuild(guildId) { g -> g.copy(roles = g.roles.filter { it.id != roleId }) }
+        }
+
+    fun createChannel(guildId: String, name: String, type: Int, parentId: String?, done: (Channel) -> Unit = {}) {
+        var made: Channel? = null
+        chatAction("Couldn't make the channel", done = { made?.let(done) }) { r ->
+            val body = JSONObject().put("name", name.trim()).put("type", type)
+            if (parentId != null && type != ChannelType.CATEGORY) body.put("parent_id", parentId)
+            val ch = Parse.channel(r.createChannel(guildId, body), guildId, users)
+            putChannel(ch)
+            made = ch
+        }
+    }
+
+    fun editChannelSettings(ch: Channel, body: JSONObject, done: () -> Unit = {}) =
+        chatAction("Couldn't save the channel", done = { notice = "Channel saved."; done() }) { r ->
+            putChannel(Parse.channel(r.editChannel(ch.id, body), ch.guildId, users))
+        }
+
+    fun deleteChannel(ch: Channel, done: () -> Unit = {}) =
+        chatAction("Couldn't delete the channel", done = { notice = "Channel deleted."; done() }) { r ->
+            r.deleteChannel(ch.id)
+            val gid = ch.guildId ?: return@chatAction
+            updateGuild(gid) { g -> g.copy(channels = g.channels.filter { it.id != ch.id }) }
+        }
+
+    /** Saves a role's override in a channel; both 0 removes it. */
+    fun setOverwrite(ch: Channel, targetId: String, type: Int, allow: Long, deny: Long, done: () -> Unit = {}) =
+        chatAction("Couldn't save the permissions", done = { notice = "Permissions saved."; done() }) { r ->
+            if (allow == 0L && deny == 0L && targetId != ch.guildId) r.deleteOverwrite(ch.id, targetId)
+            else r.putOverwrite(ch.id, targetId, type, allow, deny)
+            val rest = ch.overwrites.filter { it.id != targetId }
+            val list = if (allow == 0L && deny == 0L && targetId != ch.guildId) rest else rest + Overwrite(targetId, type, allow, deny)
+            putChannel((channel(ch.id) ?: ch).copy(overwrites = list))
+        }
+
+    fun createGuild(name: String, done: (String) -> Unit = {}) {
+        var id: String? = null
+        chatAction("Couldn't make the server", done = { id?.let(done) }) { r ->
+            id = r.createGuild(name.trim(), null).optString("id").ifBlank { null }
+        }
+    }
+
     fun setNickname(guildId: String, nick: String) = chatAction("Couldn't change your nickname", done = { notice = "Nickname changed." }) {
         it.setNickname(guildId, nick.trim())
     }

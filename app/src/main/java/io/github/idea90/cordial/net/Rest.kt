@@ -551,6 +551,71 @@ class Rest(private val token: String, private val userAgent: String) {
     suspend fun editChannel(channelId: String, body: JSONObject): JSONObject =
         JSONObject(call { request("/channels/$channelId").patch(jsonBody(body)).build() })
 
+    // ---- Moderation and server management ----
+
+    /** A request that notes [reason] in the server's audit log. */
+    private fun modRequest(path: String, reason: String?) = request(path).also { b ->
+        reason?.trim()?.takeIf { it.isNotEmpty() }?.let { b.header("X-Audit-Log-Reason", URLEncoder.encode(it.take(512), "UTF-8")) }
+    }
+
+    suspend fun kick(guildId: String, userId: String, reason: String?) {
+        call { modRequest("/guilds/$guildId/members/$userId", reason).delete().build() }
+    }
+
+    suspend fun ban(guildId: String, userId: String, deleteSeconds: Int, reason: String?) {
+        val body = JSONObject().put("delete_message_seconds", deleteSeconds)
+        call { modRequest("/guilds/$guildId/bans/$userId", reason).put(jsonBody(body)).build() }
+    }
+
+    suspend fun unban(guildId: String, userId: String) {
+        call { request("/guilds/$guildId/bans/$userId").delete().build() }
+    }
+
+    suspend fun bans(guildId: String): JSONArray =
+        JSONArray(call { request("/guilds/$guildId/bans?limit=1000").get().build() })
+
+    suspend fun editMember(guildId: String, userId: String, body: JSONObject, reason: String? = null): JSONObject =
+        JSONObject(call { modRequest("/guilds/$guildId/members/$userId", reason).patch(jsonBody(body)).build() })
+
+    suspend fun guildMember(guildId: String, userId: String): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/members/$userId").get().build() })
+
+    suspend fun editGuild(guildId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId").patch(jsonBody(body)).build() })
+
+    suspend fun createRole(guildId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/roles").post(jsonBody(body)).build() })
+
+    suspend fun editRole(guildId: String, roleId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/roles/$roleId").patch(jsonBody(body)).build() })
+
+    suspend fun deleteRole(guildId: String, roleId: String) {
+        call { request("/guilds/$guildId/roles/$roleId").delete().build() }
+    }
+
+    suspend fun createChannel(guildId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/channels").post(jsonBody(body)).build() })
+
+    suspend fun deleteChannel(channelId: String) {
+        call { request("/channels/$channelId").delete().build() }
+    }
+
+    /** Sets a channel override for a role (type 0) or member (type 1). */
+    suspend fun putOverwrite(channelId: String, targetId: String, type: Int, allow: Long, deny: Long) {
+        val body = JSONObject().put("type", type).put("allow", allow.toString()).put("deny", deny.toString())
+        call { request("/channels/$channelId/permissions/$targetId").put(jsonBody(body)).build() }
+    }
+
+    suspend fun deleteOverwrite(channelId: String, targetId: String) {
+        call { request("/channels/$channelId/permissions/$targetId").delete().build() }
+    }
+
+    suspend fun createGuild(name: String, icon: String?): JSONObject {
+        val body = JSONObject().put("name", name)
+        icon?.let { body.put("icon", it) }
+        return JSONObject(call { request("/guilds").post(jsonBody(body)).build() })
+    }
+
     suspend fun events(guildId: String): JSONArray =
         JSONArray(call { request("/guilds/$guildId/scheduled-events?with_user_count=true").get().build() })
 

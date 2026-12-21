@@ -133,7 +133,9 @@ fun BrowseScreen(c: DiscordClient) {
     guildMenu?.let { id -> GuildMenuSheet(c, id) { guildMenu = null } }
     channelMenu?.let { ch -> ChannelMenuSheet(c, ch) { channelMenu = null } }
     if (accountSheet) AccountSheet(c) { accountSheet = false }
-    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }) { code -> joinDialog = false; nav.invite = code }
+    var createDialog by remember { mutableStateOf(false) }
+    if (joinDialog) JoinServerDialog(onClose = { joinDialog = false }, onCreate = { joinDialog = false; createDialog = true }) { code -> joinDialog = false; nav.invite = code }
+    if (createDialog) CreateServerDialog(c, onClose = { createDialog = false }) { id -> nav.place = id }
 }
 
 @Composable

@@ -158,6 +158,7 @@ fun GuildMenuSheet(c: DiscordClient, guildId: String, onClose: () -> Unit) {
         }
         SheetItem("Mark as read") { c.markGuildRead(g); onClose() }
         SheetItem("Server info and invite") { nav.serverInfo = guildId; onClose() }
+        if (c.canManageServer(g)) SheetItem("Server settings", Icons2.Shield) { nav.push("manage/$guildId"); onClose() }
         if (c.me?.id == g.ownerId || c.visibleChannels(g).firstOrNull()?.let { c.can(it, Permissions.CHANGE_NICKNAME) } != false) {
             SheetItem("Change nickname", Icons2.Edit) { nickDialog = true }
         }
@@ -268,6 +269,9 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
         if (!voice && ch.guildId != null) SheetItem("Mark server as read") {
             c.guild(ch.guildId)?.let { c.markGuildRead(it) }
             onClose()
+        }
+        if (ch.guildId != null && !ch.isThread && (c.can(ch, Permissions.MANAGE_CHANNELS) || c.can(ch, Permissions.MANAGE_ROLES))) {
+            SheetItem(if (ch.type == ChannelType.CATEGORY) "Edit category" else "Edit channel", Icons2.Edit) { nav.push("editch/${ch.id}"); onClose() }
         }
         // Buttons plugins added for chats.
         for (b in io.github.idea90.cordial.plugins.Scripts.buttons.filter { it.slot == io.github.idea90.cordial.plugins.Slots.CHAT }) {
@@ -485,6 +489,8 @@ private class ProfileData(
     val mutual: List<Pair<String, String?>>,
     val nick: String?,
     val roles: List<String>,
+    /** When their timeout here ends, in epoch milliseconds. */
+    val timeoutUntil: Long? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -518,6 +524,8 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
                 mutual = mutual,
                 nick = gm?.optString("nick")?.takeIf { it.isNotBlank() && it != "null" },
                 roles = Parse.strings(gm?.optJSONArray("roles")),
+                timeoutUntil = gm?.optString("communication_disabled_until")?.takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() },
             )
         } catch (e: Exception) {
             failed = true
@@ -701,6 +709,11 @@ fun ProfileSheet(c: DiscordClient, userId: String, guildId: String?, onClose: ()
             }
             if (!isMe) {
                 ProfileCard(card) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) { NoteField(c, userId) } }
+            }
+            if (g != null && !isMe) {
+                ModerationCard(c, g, userId, user.displayName, d?.roles?.ifEmpty { null }, d?.timeoutUntil, card, onGone = onClose) { until ->
+                    data = data?.let { ProfileData(it.user, it.banner, it.accent, it.bio, it.pronouns, it.mutual, it.nick, it.roles, until) }
+                }
             }
         }
     }

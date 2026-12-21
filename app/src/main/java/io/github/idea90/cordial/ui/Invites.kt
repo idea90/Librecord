@@ -314,7 +314,7 @@ fun InviteSheet(c: DiscordClient, code: String, onClose: () -> Unit) {
 
 /** Asks for an invite link or code, then shows where it leads. */
 @Composable
-fun JoinServerDialog(onClose: () -> Unit, onCode: (String) -> Unit) {
+fun JoinServerDialog(onClose: () -> Unit, onCreate: (() -> Unit)? = null, onCode: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val code = inviteCode(text) ?: text.trim().takeIf { it.matches(Regex("[A-Za-z0-9-]{2,32}")) }
     AlertDialog(
@@ -327,6 +327,7 @@ fun JoinServerDialog(onClose: () -> Unit, onCode: (String) -> Unit) {
                     value = text, onValueChange = { text = it }, singleLine = true,
                     placeholder = { Text("discord.gg/hTKzmak") },
                 )
+                if (onCreate != null) TextButton(onClick = onCreate) { Text("Or create your own server") }
             }
         },
         confirmButton = { TextButton(onClick = { code?.let(onCode) }, enabled = code != null) { Text("Next") } },

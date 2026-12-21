@@ -228,7 +228,9 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val arg = route?.substringAfter('/', "").orEmpty()
         val activeGuildId = when {
             route == null -> null
-            route.startsWith("server/") || route.startsWith("browse/") -> arg
+            route.startsWith("server/") || route.startsWith("browse/") || route.startsWith("manage/") || route.startsWith("bans/") -> arg
+            route.startsWith("role/") -> arg.substringBefore('/')
+            route.startsWith("editch/") -> c.channel(arg)?.guildId
             route.startsWith("chat/") || route.startsWith("forum/") || route.startsWith("threads/") ||
                 route.startsWith("pins/") || route.startsWith("members/") || route.startsWith("media/") -> c.channel(arg)?.guildId
             else -> null
@@ -303,6 +305,10 @@ private fun RouteContent(c: DiscordClient, route: String?, arg: String, nav: Nav
         route == "requests" -> RequestsScreen(c)
         route == "me" -> MyProfileScreen(c)
         route.startsWith("browse/") -> BrowseChannelsScreen(c, arg)
+        route.startsWith("manage/") -> ServerSettingsScreen(c, arg)
+        route.startsWith("role/") -> RoleEditorScreen(c, arg)
+        route.startsWith("editch/") -> ChannelEditorScreen(c, arg)
+        route.startsWith("bans/") -> BansScreen(c, arg)
         else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
     }
 }

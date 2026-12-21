@@ -40,6 +40,9 @@ object Parse {
         permissions = o.long("permissions"),
         position = o.optInt("position"),
         color = o.optInt("color"),
+        hoist = o.optBoolean("hoist"),
+        mentionable = o.optBoolean("mentionable"),
+        managed = o.optBoolean("managed"),
     )
 
     fun overwrite(o: JSONObject) = Overwrite(

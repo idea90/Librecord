@@ -14,7 +14,10 @@ A Discord client for Android with its own look: flat, dark and blue, built with 
 - 16 full themes (Aurora, Neon Nights, Terminal, Paper, Sakura and more), some with their own font and shapes.
 - Plugins: themes, looks and text shortcuts, plus sandboxed JavaScript plugins that add their own buttons, pages and tools (like Quick notes), without ever seeing your token. See [PLUGINS.md](PLUGINS.md).
 
-Not yet: voice, push notifications (needs a background connection, since there are no Google services), threads and forums, sending custom emoji, member list.
+- Moderation: kick, ban (with message cleanup), timeout, change someone's roles and nickname, and a bans list to unban.
+- Server settings: name, description and default notifications; create, edit and delete channels, categories and roles, with role colors, permissions and per-channel permission overrides. Create your own server too.
+
+Not yet: voice and video calls.
 
 ## Building
 GitHub Actions builds the APK on every push to `main` and puts it in the `latest` release as `Librecord.apk`.
