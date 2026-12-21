@@ -1291,7 +1291,7 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     /** True when you have any of the permissions that open Server settings. */
     fun canManageServer(g: Guild): Boolean = canGuild(
-        g, Permissions.MANAGE_GUILD or Permissions.MANAGE_ROLES or Permissions.MANAGE_CHANNELS or Permissions.BAN_MEMBERS or Permissions.VIEW_AUDIT_LOG,
+        g, Permissions.MANAGE_GUILD or Permissions.MANAGE_ROLES or Permissions.MANAGE_CHANNELS or Permissions.BAN_MEMBERS or Permissions.VIEW_AUDIT_LOG or Permissions.MANAGE_WEBHOOKS,
     )
 
     /** Where your highest role sits; owners sit above everything. */

@@ -15,7 +15,8 @@ A Discord client for Android with its own look: flat, dark and blue, built with 
 - Plugins: themes, looks and text shortcuts, plus sandboxed JavaScript plugins that add their own buttons, pages and tools (like Quick notes), without ever seeing your token. See [PLUGINS.md](PLUGINS.md).
 
 - Moderation: kick, ban (with message cleanup), timeout, change someone's roles and nickname, and a bans list to unban.
-- Server settings: name, description and default notifications; create, edit and delete channels, categories and roles, with role colors, permissions and per-channel permission overrides. Create your own server too.
+- Server settings: name, description and default notifications; create, edit and delete channels, categories and roles, with role colors, permissions and per-channel permission overrides. Create your own server too. Icon and banner, reordering, audit log, AutoMod rules and webhooks.
+- Schedule messages to send later (kept on the phone and sent on time, even with the app closed), and super reactions.
 
 Not yet: voice and video calls.
 

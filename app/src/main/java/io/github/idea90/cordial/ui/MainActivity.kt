@@ -228,8 +228,9 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         val arg = route?.substringAfter('/', "").orEmpty()
         val activeGuildId = when {
             route == null -> null
-            route.startsWith("server/") || route.startsWith("browse/") || route.startsWith("manage/") || route.startsWith("bans/") || route.startsWith("audit/") -> arg
-            route.startsWith("role/") -> arg.substringBefore('/')
+            route.startsWith("server/") || route.startsWith("browse/") || route.startsWith("manage/") || route.startsWith("bans/") || route.startsWith("audit/") ||
+                route.startsWith("automod/") || route.startsWith("webhooks/") -> arg
+            route.startsWith("role/") || route.startsWith("amrule/") -> arg.substringBefore('/')
             route.startsWith("editch/") -> c.channel(arg)?.guildId
             route.startsWith("chat/") || route.startsWith("forum/") || route.startsWith("threads/") ||
                 route.startsWith("pins/") || route.startsWith("members/") || route.startsWith("media/") -> c.channel(arg)?.guildId
@@ -310,6 +311,9 @@ private fun RouteContent(c: DiscordClient, route: String?, arg: String, nav: Nav
         route.startsWith("editch/") -> ChannelEditorScreen(c, arg)
         route.startsWith("bans/") -> BansScreen(c, arg)
         route.startsWith("audit/") -> AuditLogScreen(c, arg)
+        route.startsWith("automod/") -> AutoModScreen(c, arg)
+        route.startsWith("amrule/") -> AutoModRuleScreen(c, arg)
+        route.startsWith("webhooks/") -> WebhooksScreen(c, arg)
         else -> if (c.prefs.homeLayout == "hub") HubHome(c) else BrowseScreen(c)
     }
 }

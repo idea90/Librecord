@@ -627,6 +627,36 @@ class Rest(private val token: String, private val userAgent: String) {
     suspend fun auditLog(guildId: String, before: String?): JSONObject =
         JSONObject(call { request("/guilds/$guildId/audit-logs?limit=50" + (before?.let { "&before=$it" } ?: "")).get().build() })
 
+    // AutoMod rules
+
+    suspend fun automodRules(guildId: String): JSONArray =
+        JSONArray(call { request("/guilds/$guildId/auto-moderation/rules").get().build() })
+
+    suspend fun createAutomodRule(guildId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/auto-moderation/rules").post(jsonBody(body)).build() })
+
+    suspend fun editAutomodRule(guildId: String, ruleId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/guilds/$guildId/auto-moderation/rules/$ruleId").patch(jsonBody(body)).build() })
+
+    suspend fun deleteAutomodRule(guildId: String, ruleId: String) {
+        call { request("/guilds/$guildId/auto-moderation/rules/$ruleId").delete().build() }
+    }
+
+    // Webhooks
+
+    suspend fun guildWebhooks(guildId: String): JSONArray =
+        JSONArray(call { request("/guilds/$guildId/webhooks").get().build() })
+
+    suspend fun createWebhook(channelId: String, name: String): JSONObject =
+        JSONObject(call { request("/channels/$channelId/webhooks").post(jsonBody(JSONObject().put("name", name))).build() })
+
+    suspend fun editWebhook(webhookId: String, body: JSONObject): JSONObject =
+        JSONObject(call { request("/webhooks/$webhookId").patch(jsonBody(body)).build() })
+
+    suspend fun deleteWebhook(webhookId: String) {
+        call { request("/webhooks/$webhookId").delete().build() }
+    }
+
     suspend fun createGuild(name: String, icon: String?): JSONObject {
         val body = JSONObject().put("name", name)
         icon?.let { body.put("icon", it) }

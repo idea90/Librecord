@@ -245,7 +245,7 @@ private fun MemberRolesDialog(c: DiscordClient, g: Guild, userId: String, curren
 // ---------- Server settings ----------
 
 /** The channels in the order Discord lists them: loose ones first, then each category with its channels. */
-private fun orderedChannels(g: Guild): List<Channel> {
+internal fun orderedChannels(g: Guild): List<Channel> {
     val (cats, rest) = g.channels.partition { it.type == ChannelType.CATEGORY }
     fun sorted(l: List<Channel>) = l.sortedWith(compareBy({ if (it.type == ChannelType.VOICE || it.type == ChannelType.STAGE) 1 else 0 }, { it.position }, { it.id }))
     val ids = cats.map { it.id }.toSet()
@@ -253,7 +253,7 @@ private fun orderedChannels(g: Guild): List<Channel> {
         cats.sortedBy { it.position }.flatMap { cat -> listOf(cat) + sorted(rest.filter { it.parentId == cat.id }) }
 }
 
-private fun channelIcon(ch: Channel) = when (ch.type) {
+internal fun channelIcon(ch: Channel) = when (ch.type) {
     ChannelType.CATEGORY -> Icons2.Folder
     ChannelType.VOICE, ChannelType.STAGE -> Icons2.Volume
     ChannelType.ANNOUNCEMENT -> Icons2.Megaphone
@@ -306,6 +306,12 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
                 NiceRow(Icons2.Rules, "Audit log", "Who changed what, and when", SetTone.Secondary) { nav.push("audit/$guildId") }
             }
         }
+        if (canAutoMod(c, g) || canWebhooks(c, g)) item {
+            SettingsGroup("Safety and apps") {
+                if (canAutoMod(c, g)) NiceRow(Icons2.Shield, "AutoMod", "Block words, spam and mention spam", SetTone.Error) { nav.push("automod/$guildId") }
+                if (canWebhooks(c, g)) NiceRow(Icons2.Link, "Webhooks", "Links that let apps post in a channel", SetTone.Secondary) { nav.push("webhooks/$guildId") }
+            }
+        }
         if (manageRoles) item {
             SettingsGroup("Roles") {
                 NiceRow(Icons.Filled.Add, "Create role", null, SetTone.Tertiary) { dialog = 4 }
@@ -343,7 +349,7 @@ fun ServerSettingsScreen(c: DiscordClient, guildId: String) {
                 }
             }
         }
-        if (!manageGuild && !manageChannels && !manageRoles && !bans && !c.canGuild(g, Permissions.VIEW_AUDIT_LOG)) item {
+        if (!c.canManageServer(g)) item {
             Text("You don't have permission to change this server.", modifier = Modifier.padding(24.dp))
         }
     }
@@ -433,7 +439,7 @@ private val swatches = listOf(
 
 /** A text field in the settings blocks' style. */
 @Composable
-private fun SettingsField(label: String, value: String, enabled: Boolean, singleLine: Boolean = true, onChange: (String) -> Unit) {
+internal fun SettingsField(label: String, value: String, enabled: Boolean, singleLine: Boolean = true, onChange: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp)) {
         OutlinedTextField(
             value = value, onValueChange = onChange, enabled = enabled, singleLine = singleLine, maxLines = if (singleLine) 1 else 5,

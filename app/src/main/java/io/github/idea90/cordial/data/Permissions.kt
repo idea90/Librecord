@@ -21,6 +21,7 @@ object Permissions {
     const val MANAGE_ROLES = 1L shl 28
     const val VIEW_AUDIT_LOG = 1L shl 7
     const val MODERATE_MEMBERS = 1L shl 40
+    const val MANAGE_WEBHOOKS = 1L shl 29
 
     /** A permission bit with a name and what it allows, for the role and channel editors. */
     data class Bit(val bit: Long, val name: String, val about: String, val channel: Boolean)
@@ -33,6 +34,7 @@ object Permissions {
         Bit(MANAGE_ROLES, "Manage roles", "Create and edit roles below their own, and channel permissions.", true),
         Bit(MANAGE_GUILD, "Manage server", "Change the server's name, region and settings.", false),
         Bit(VIEW_AUDIT_LOG, "View audit log", "See who changed what.", false),
+        Bit(MANAGE_WEBHOOKS, "Manage webhooks", "Create, edit and delete webhooks.", true),
         Bit(CREATE_INSTANT_INVITE, "Create invites", "Invite people to the server.", true),
         Bit(CHANGE_NICKNAME, "Change nickname", "Change their own nickname.", false),
         Bit(MANAGE_NICKNAMES, "Manage nicknames", "Change other members' nicknames.", false),
