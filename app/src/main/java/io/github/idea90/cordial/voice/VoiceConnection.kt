@@ -35,12 +35,14 @@ class VoiceConnection(
     private val endpoint: String,
     /** The guild id, or the channel id for DM calls. */
     private val serverId: String,
+    /** The voice channel (or DM) id; the encryption group is tied to it. */
+    private val channelId: String,
     private val userId: String,
     private val sessionId: String,
     private val token: String,
     private val userAgent: String,
     private val onState: (State) -> Unit,
-    /** A DAVE op from the server: its number, plus JSON or binary payload (without seq and op bytes). */
+    /** A DAVE op from the server (number, JSON or binary payload), or op 0 when someone joined or left. */
     private val onDave: (op: Int, json: JSONObject?, binary: ByteArray?) -> Unit = { _, _, _ -> },
     /** Someone's audio SSRC, from Speaking (op 5). */
     private val onSpeaking: (userId: String, ssrc: Int, speaking: Int) -> Unit = { _, _, _ -> },
@@ -79,9 +81,53 @@ class VoiceConnection(
         socket = http.newWebSocket(req, Listener())
     }
 
+    /** Other people connected to this voice server, by user id (ops 11 and 13). */
+    val connected: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+
+    /** The call's end-to-end encryption, once the session is described. */
+    @Volatile var e2ee: DaveSession? = null
+        private set
+
+    /** DAVE messages that came before the session was described; replayed in order. */
+    private val early = ArrayList<Triple<Int, JSONObject?, ByteArray?>>()
+
+    /** On the WebSocket thread, like every DAVE message, so they're handled in order. */
+    private fun startDave(version: Int) {
+        if (!Dave.available || e2ee != null) return
+        val s = DaveSession(
+            version, userId.toLong(), channelId.toLong(),
+            sendJson = { op, d -> send(op, d) },
+            sendBinary = { op, p -> sendBinary(op, p) },
+        )
+        runCatching { s.start() }.onFailure { Log.w(TAG, "DAVE start failed: ${it.message}") }
+        e2ee = s
+        val queued = early.toList()
+        early.clear()
+        for ((op, j, b) in queued) dave(op, j, b)
+    }
+
+    private fun dave(op: Int, json: JSONObject?, bin: ByteArray?) {
+        val s = e2ee ?: run { early.add(Triple(op, json, bin)); return }
+        try {
+            when (op) {
+                21 -> json?.let { s.onPrepareTransition(it.optInt("transition_id"), it.optInt("protocol_version")) }
+                22 -> json?.let { s.onExecuteTransition(it.optInt("transition_id")) }
+                24 -> json?.let { s.onPrepareEpoch(it.optInt("epoch"), it.optInt("protocol_version")) }
+                25 -> bin?.let { s.onExternalSender(it) }
+                27 -> bin?.let { s.onProposals(it, connected.toList()) }
+                29 -> bin?.let { s.onCommit(it) }
+                30 -> bin?.let { s.onWelcome(it, connected.toList()) }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "DAVE op $op failed: ${e.message}")
+        }
+        onDave(op, json, bin)
+    }
+
     fun close() {
         if (closed) return
         closed = true
+        runCatching { e2ee?.close() }
         heartbeat?.cancel()
         socket?.close(1000, "bye")
         socket = null
@@ -189,11 +235,14 @@ class VoiceConnection(
                     mode = it.optString("mode")
                     secretKey = it.optJSONArray("secret_key")?.let { a -> ByteArray(a.length()) { i -> a.optInt(i).toByte() } }
                     daveVersion = it.optInt("dave_protocol_version")
+                    startDave(daveVersion)
                     onState(State.Connected(ssrc, mode.orEmpty(), daveVersion))
                 }
                 5 -> d?.let { onSpeaking(it.optString("user_id"), it.optInt("ssrc"), it.optInt("speaking")) }
-                6, 9, 11, 13, 15, 18, 20 -> Unit
-                in 21..31 -> onDave(op, d, null)
+                11 -> d?.optJSONArray("user_ids")?.let { a -> for (i in 0 until a.length()) connected.add(a.optString(i)); onDave(0, null, null) }
+                13 -> d?.optString("user_id")?.let { connected.remove(it); onDave(0, null, null) }
+                6, 9, 15, 18, 20 -> Unit
+                in 21..31 -> dave(op, d, null)
                 else -> Log.d(TAG, "voice op $op")
             }
         }
@@ -203,7 +252,7 @@ class VoiceConnection(
             val b = bytes.toByteArray()
             if (b.size < 3) return
             seq = ((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)
-            onDave(b[2].toInt() and 0xFF, null, b.copyOfRange(3, b.size))
+            dave(b[2].toInt() and 0xFF, null, b.copyOfRange(3, b.size))
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

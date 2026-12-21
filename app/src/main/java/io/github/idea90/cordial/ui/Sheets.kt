@@ -267,7 +267,7 @@ fun ChannelMenuSheet(c: DiscordClient, ch: Channel, onClose: () -> Unit) {
         )
         if (voice && ch.type == ChannelType.VOICE) {
             val inHere = c.voice.status?.channelId == ch.id
-            SheetItem(if (inHere) "Leave voice" else "Join voice", Icons2.Volume, sub = if (inHere) null else "Early test: connects you, no sound yet.") {
+            SheetItem(if (inHere) "Leave voice" else "Join voice", Icons2.Volume, sub = if (inHere) null else "Early test: joins muted, no sound yet.") {
                 if (inHere) c.voice.leave() else c.voice.join(ch.guildId, ch.id)
                 onClose()
             }

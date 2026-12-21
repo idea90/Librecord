@@ -32,8 +32,13 @@ fun VoiceBar(c: DiscordClient, modifier: Modifier = Modifier) {
     val (line, color) = when (s.phase) {
         VoiceManager.Phase.JOINING -> "Joining…" to MaterialTheme.colorScheme.onSurfaceVariant
         VoiceManager.Phase.CONNECTING -> "Connecting…" to MaterialTheme.colorScheme.onSurfaceVariant
-        VoiceManager.Phase.CONNECTED ->
-            (if (s.daveVersion > 0) "Connected · end-to-end encrypted" else "Connected") to MaterialTheme.colorScheme.primary
+        VoiceManager.Phase.CONNECTED -> when {
+            s.encrypted -> "End-to-end encrypted · ${s.groupSize} in call" +
+                (s.privacyCode?.let { " · code ${it.chunked(5).joinToString(" ")}" } ?: "")
+            s.daveVersion > 0 && s.others == 0 -> "Connected · encryption starts when someone joins"
+            s.daveVersion > 0 -> "Connected · setting up encryption…"
+            else -> "Connected"
+        } to MaterialTheme.colorScheme.primary
         VoiceManager.Phase.FAILED -> (s.error ?: "Couldn't connect") to MaterialTheme.colorScheme.error
     }
     Surface(

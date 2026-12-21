@@ -27,6 +27,14 @@ class VoiceManager(
         val error: String? = null,
         val mode: String? = null,
         val daveVersion: Int = 0,
+        /** True once audio is end-to-end encrypted with everyone in the call. */
+        val encrypted: Boolean = false,
+        /** People in the encrypted group, you included. */
+        val groupSize: Int = 0,
+        /** The call's privacy code, the same for everyone in it. */
+        val privacyCode: String? = null,
+        /** Other people connected to the call. */
+        val others: Int = 0,
     )
 
     var status by mutableStateOf<Status?>(null)
@@ -36,7 +44,8 @@ class VoiceManager(
     private var sessionId: String? = null
     private var server: Pair<String, String>? = null // endpoint, token
     private var conn: VoiceConnection? = null
-    private var selfMute = false
+    /** Muted until the microphone works (stage 5), so nobody waits on silence. */
+    private var selfMute = true
     private var selfDeaf = false
 
     /** Joins a voice channel ([guildId] null for a DM or group call). Leaves any other first. */
@@ -112,13 +121,14 @@ class VoiceManager(
         val c = VoiceConnection(
             endpoint = endpoint,
             serverId = s.guildId ?: s.channelId,
+            channelId = s.channelId,
             userId = me,
             sessionId = sid,
             token = token,
             userAgent = userAgent,
             // Ignore a connection that was already replaced.
             onState = { st -> main.post { if (self != null && conn === self) onConnState(st) } },
-            onDave = { op, _, bin -> android.util.Log.d("Voice", "DAVE op $op (${bin?.size ?: 0} bytes)") },
+            onDave = { _, _, _ -> main.post { if (conn === self) refreshE2ee() } },
         )
         self = c
         conn = c
@@ -135,6 +145,13 @@ class VoiceManager(
                 s.copy(phase = Phase.FAILED, error = st.reason)
             }
         }
+    }
+
+    /** Reads the encryption state after each DAVE message. */
+    private fun refreshE2ee() {
+        val s = status ?: return
+        val e = conn?.e2ee ?: return
+        status = s.copy(encrypted = e.active, groupSize = e.memberCount, privacyCode = e.privacyCode, others = conn?.connected?.size ?: 0)
     }
 
     private fun closeConnection() {
