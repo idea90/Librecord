@@ -1,0 +1,19 @@
+[package]
+name = "librecord_dave"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Discord's voice end-to-end encryption (DAVE) for Librecord, through JNI."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+davey = "=0.2.1"
+jni = "=0.21.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
