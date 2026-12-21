@@ -783,6 +783,20 @@ fun SettingsScreen(c: DiscordClient) {
                         if (on && !usage) io.github.idea90.cordial.notify.GameWatch.openAccessSettings(context)
                         c.nowPlayingChanged()
                     }
+                    val phoneDnd = io.github.idea90.cordial.notify.NowPlaying.dnd
+                    NiceSwitch(
+                        Icons2.Moon, "Match phone's Do Not Disturb",
+                        when {
+                            !p.syncDnd -> "Set Discord to Do Not Disturb while your phone is, and back after."
+                            !access -> "Needs notification access, once. Tap to allow it."
+                            phoneDnd == true -> "On. Your phone is in Do Not Disturb now."
+                            else -> "On. Your status goes back to what it was when Do Not Disturb ends."
+                        },
+                        p.syncDnd && access, if (p.syncDnd && !access) SetTone.Error else SetTone.Secondary,
+                    ) { on ->
+                        p.setSyncDnd(on)
+                        if (on && !access) io.github.idea90.cordial.notify.NowPlaying.openAccessSettings(context)
+                    }
                     if (p.shareListening) {
                         var appIdDialog by remember { mutableStateOf(false) }
                         NiceRow(

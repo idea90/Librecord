@@ -37,6 +37,14 @@ class Prefs(context: Context) {
     var shareGames by mutableStateOf(sp.getBoolean("share_games", true))
         private set
     @JvmName("changeShareGames") fun setShareGames(v: Boolean) { shareGames = v; sp.edit().putBoolean("share_games", v).apply() }
+    /** Turn Discord's Do Not Disturb on and off with the phone's. */
+    var syncDnd by mutableStateOf(sp.getBoolean("sync_dnd", true))
+        private set
+    @JvmName("changeSyncDnd") fun setSyncDnd(v: Boolean) { syncDnd = v; sp.edit().putBoolean("sync_dnd", v).apply() }
+    /** Your status before the phone's Do Not Disturb changed it, to go back to after; empty when it didn't. */
+    var dndRestore: String
+        get() = sp.getString("dnd_restore", "") ?: ""
+        set(v) { sp.edit().putString("dnd_restore", v).apply() }
     /** Your own Discord application's id, which Discord needs before it shows album art. Empty for none. */
     var activityAppId by mutableStateOf(sp.getString("activity_app_id", "") ?: "")
         private set

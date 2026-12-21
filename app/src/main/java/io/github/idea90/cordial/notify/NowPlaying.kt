@@ -32,6 +32,8 @@ data class Track(
     val at: Long,
     /** A web link to the cover, when the app gives one. */
     val artUrl: String? = null,
+    /** From a video app like YouTube or Netflix, so it shows as "Watching". */
+    val video: Boolean = false,
 ) {
     /** Same song from the same app, wherever it is in the song. */
     val songKey: String get() = "$pkg|$title|$artist"
@@ -51,6 +53,28 @@ object NowPlaying {
 
     /** The cover picture the music app shows, for the song with this key. */
     @Volatile var picture: Pair<String, android.graphics.Bitmap>? = null
+
+    /** Video apps that don't mark themselves as video apps. */
+    internal val videoApps = setOf(
+        "com.google.android.youtube", "com.netflix.mediaclient", "com.disney.disneyplus", "com.amazon.avod.thirdpartyclient",
+        "com.hbo.hbonow", "com.wbd.stream", "com.crunchyroll.crunchyroid", "tv.twitch.android.app", "com.hulu.plus",
+        "com.google.android.apps.youtube.kids", "org.videolan.vlc", "is.xyz.mpv", "com.mxtech.videoplayer.ad",
+    )
+
+    /** Whether the phone's Do Not Disturb is on; null until the listener has said. */
+    var dnd by mutableStateOf<Boolean?>(null)
+        private set
+
+    /** Called when Do Not Disturb turns on or off; the client matches your Discord status to it. */
+    var onDndChange: ((Boolean) -> Unit)? = null
+
+    internal fun setDnd(filter: Int) {
+        if (filter == NotificationListenerService.INTERRUPTION_FILTER_UNKNOWN) return
+        val on = filter != NotificationListenerService.INTERRUPTION_FILTER_ALL
+        if (on == dnd) return
+        dnd = on
+        onDndChange?.invoke(on)
+    }
 
     /** Called after [track] changes; the client uses it to update your Discord status. */
     var onChange: (() -> Unit)? = null
@@ -93,6 +117,7 @@ class NowPlayingListener : NotificationListenerService() {
             msm.addOnActiveSessionsChangedListener(sessionsChanged, me, main)
             watch(msm.getActiveSessions(me))
         }
+        runCatching { NowPlaying.setDnd(currentInterruptionFilter) }
     }
 
     override fun onListenerDisconnected() {
@@ -142,6 +167,18 @@ class NowPlayingListener : NotificationListenerService() {
         NowPlaying.update(t)
     }
 
+    /** Video apps: ones that say so, plus well-known ones that don't. YouTube Music stays music. */
+    private fun isVideoApp(pkg: String, label: String): Boolean {
+        if (pkg in NowPlaying.videoApps) return true
+        val cat = runCatching { packageManager.getApplicationInfo(pkg, 0).category }.getOrDefault(-1)
+        if (cat == android.content.pm.ApplicationInfo.CATEGORY_VIDEO) return true
+        if (cat == android.content.pm.ApplicationInfo.CATEGORY_AUDIO) return false
+        // Patched YouTube builds (ReVanced, Morphe and the like) keep the name.
+        return label.equals("YouTube", ignoreCase = true) || pkg.endsWith(".youtube")
+    }
+
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) = NowPlaying.setDnd(interruptionFilter)
+
     private fun trackOf(c: MediaController): Track? {
         val m = c.metadata ?: return null
         val title = m.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()?.ifBlank { null } ?: return null
@@ -162,6 +199,7 @@ class NowPlayingListener : NotificationListenerService() {
             album = m.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim()?.ifBlank { null }?.take(128),
             app = app.take(128),
             pkg = c.packageName,
+            video = isVideoApp(c.packageName, app),
             durationMs = m.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
             positionMs = pos,
             at = now,

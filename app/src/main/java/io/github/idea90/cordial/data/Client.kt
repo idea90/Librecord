@@ -166,7 +166,25 @@ class DiscordClient(context: Context, val userAgent: String) {
     init {
         if (token != null) start()
         io.github.idea90.cordial.notify.NowPlaying.onChange = { nowPlayingChanged() }
+        io.github.idea90.cordial.notify.NowPlaying.onDndChange = { phoneDndChanged(it) }
         watchGames()
+    }
+
+    /**
+     * Matches your Discord status to the phone's Do Not Disturb: on sets Do Not Disturb, off puts back
+     * what you had, unless you changed it yourself meanwhile. Invisible is left alone.
+     */
+    private fun phoneDndChanged(on: Boolean) {
+        if (token == null) return
+        if (on) {
+            if (!prefs.syncDnd || prefs.status == "dnd" || prefs.status == "invisible") return
+            prefs.dndRestore = prefs.status
+            setStatus("dnd", prefs.customStatus)
+        } else {
+            val back = prefs.dndRestore
+            prefs.dndRestore = ""
+            if (back.isNotBlank() && prefs.status == "dnd") setStatus(back, prefs.customStatus)
+        }
     }
 
     /** Checks every 20 seconds which game is open, while sharing games is on and allowed. */
@@ -187,7 +205,14 @@ class DiscordClient(context: Context, val userAgent: String) {
     private fun playingActivity(): JSONObject? {
         if (!prefs.shareGames || prefs.status == "invisible") return null
         val g = io.github.idea90.cordial.notify.GameWatch.game ?: return null
-        return JSONObject().put("type", 0).put("name", g.name).put("timestamps", JSONObject().put("start", g.since))
+        val a = JSONObject().put("type", 0).put("name", g.name).put("timestamps", JSONObject().put("start", g.since))
+        // The game's own icon, under your Discord app.
+        val appId = prefs.activityAppId
+        val icon = iconKeys[g.pkg]?.first
+        if (appId.isNotBlank() && icon != null) {
+            a.put("application_id", appId).put("assets", JSONObject().put("large_image", icon).put("large_text", g.name))
+        }
+        return a
     }
 
     // ---- Sign in, accounts and sign out ----
@@ -1217,16 +1242,24 @@ class DiscordClient(context: Context, val userAgent: String) {
     private fun listeningActivity(): JSONObject? {
         if (!prefs.shareListening || prefs.status == "invisible") return null
         val t = io.github.idea90.cordial.notify.NowPlaying.track ?: return null
-        val a = JSONObject().put("type", 2).put("name", t.app).put("details", t.title)
+        // Video apps show as "Watching YouTube", music as "Listening to Prism".
+        val a = JSONObject().put("type", if (t.video) 3 else 2).put("name", t.app).put("details", t.title)
         t.artist?.let { a.put("state", it) }
         val assets = JSONObject()
         t.album?.let { assets.put("large_text", it) }
-        // A cover shows only under your own Discord app, once Discord has fetched the picture.
+        // Pictures show only under your own Discord app, once Discord has fetched them.
         val appId = prefs.activityAppId
-        val art = artKeys[t.songKey]
-        if (appId.isNotBlank() && !art.isNullOrEmpty()) {
+        val art = artKeys[t.songKey]?.ifEmpty { null }
+        val icon = iconKeys[t.pkg]?.first
+        if (appId.isNotBlank() && (art != null || icon != null)) {
             a.put("application_id", appId)
-            assets.put("large_image", art)
+            if (art != null) {
+                assets.put("large_image", art)
+                // The music app's icon as a small badge on the cover.
+                if (icon != null) assets.put("small_image", icon).put("small_text", t.app)
+            } else {
+                assets.put("large_image", icon)
+            }
         }
         if (assets.length() > 0) a.put("assets", assets)
         if (t.durationMs > 0) {
@@ -1256,7 +1289,8 @@ class DiscordClient(context: Context, val userAgent: String) {
         val tries = artTries[t.songKey] ?: 0
         if (tries >= 3) return
         val sources = mutableListOf<suspend () -> String?>({ t.artUrl })
-        if (prefs.artLookup) sources += listOf({ itunesArt(t) }, { deezerArt(t) }, { uploadPicture(t) })
+        // Music catalogs would guess wrong for videos; their own thumbnail is the right picture.
+        if (prefs.artLookup) sources += if (t.video) listOf({ uploadPicture(t) }) else listOf({ itunesArt(t) }, { deezerArt(t) }, { uploadPicture(t) })
         var key: String? = null
         for (src in sources) {
             val url = src() ?: continue
@@ -1271,6 +1305,41 @@ class DiscordClient(context: Context, val userAgent: String) {
     private suspend fun uploadPicture(t: io.github.idea90.cordial.notify.Track): String? {
         val (k, bmp) = io.github.idea90.cordial.notify.NowPlaying.picture ?: return null
         if (k != t.songKey) return null
+        return uploadImage(bmp, png = false)
+    }
+
+    /** Discord image keys for app icons, per package, with when they were made. */
+    private val iconKeys = HashMap<String, Pair<String, Long>>()
+    private val iconTries = HashMap<String, Int>()
+
+    /**
+     * The installed app [pkg]'s own icon as a Discord image key, made once and refreshed every
+     * 2 days (the image host keeps uploads for 3). Null without an app ID or covers turned off.
+     */
+    private suspend fun appIconKey(pkg: String): String? {
+        val appId = prefs.activityAppId
+        if (appId.isBlank() || !prefs.artLookup) return null
+        iconKeys[pkg]?.let { (k, at) -> if (System.currentTimeMillis() - at < 48 * 3600_000L) return k }
+        val tries = iconTries[pkg] ?: 0
+        if (tries >= 3) return iconKeys[pkg]?.first
+        val r = rest ?: return null
+        val bmp = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val d = appContext.packageManager.getApplicationIcon(pkg)
+                android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+                    d.setBounds(0, 0, 256, 256)
+                    d.draw(android.graphics.Canvas(b))
+                }
+            }.getOrNull()
+        } ?: return null
+        val key = uploadImage(bmp, png = true)?.let { url -> runCatching { r.externalAsset(appId, url) }.getOrNull() }
+        if (key != null) { iconKeys[pkg] = key to System.currentTimeMillis(); iconTries.remove(pkg) }
+        else iconTries[pkg] = tries + 1
+        return key ?: iconKeys[pkg]?.first
+    }
+
+    /** Puts [bmp] (at most 512 pixels across) on a temporary image host for 3 days; returns its link. */
+    private suspend fun uploadImage(bmp: android.graphics.Bitmap, png: Boolean): String? {
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
             runCatching {
                 val side = 512
@@ -1278,11 +1347,13 @@ class DiscordClient(context: Context, val userAgent: String) {
                     val f = side.toFloat() / maxOf(bmp.width, bmp.height)
                     android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt().coerceAtLeast(1), (bmp.height * f).toInt().coerceAtLeast(1), true)
                 } else bmp
-                val jpg = java.io.ByteArrayOutputStream().also { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                val format = if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG
+                val bytes = java.io.ByteArrayOutputStream().also { scaled.compress(format, 90, it) }.toByteArray()
+                val name = if (png) "icon.png" else "cover.jpg"
                 val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
                     .addFormDataPart("reqtype", "fileupload")
                     .addFormDataPart("time", "72h")
-                    .addFormDataPart("fileToUpload", "cover.jpg", jpg.toRequestBody("image/jpeg".toMediaType()))
+                    .addFormDataPart("fileToUpload", name, bytes.toRequestBody((if (png) "image/png" else "image/jpeg").toMediaType()))
                     .build()
                 val req = okhttp3.Request.Builder().url("https://litterbox.catbox.moe/resources/internals/api.php").post(body).build()
                 okhttp3.OkHttpClient().newCall(req).execute().use { res ->
@@ -1339,10 +1410,12 @@ class DiscordClient(context: Context, val userAgent: String) {
             val wait = listeningSentAt + 15_000 - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
-            if (t != null) findArt(t)
+            if (t != null) { findArt(t); appIconKey(t.pkg) }
+            val g = io.github.idea90.cordial.notify.GameWatch.game?.takeIf { prefs.shareGames }
+            if (g != null) appIconKey(g.pkg)
             // Skipping around within a song moves its start; ignore drifts under 10 seconds.
-            val song = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${prefs.activityAppId}" }
-            val game = io.github.idea90.cordial.notify.GameWatch.game?.takeIf { prefs.shareGames }?.let { "${it.pkg}|${it.since}" }
+            val song = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${iconKeys[it.pkg]?.first}|${prefs.activityAppId}" }
+            val game = g?.let { "${it.pkg}|${it.since}|${iconKeys[it.pkg]?.first}" }
             val key = if (song == null && game == null) null else "$song#$game"
             if (key == listeningSent) return@launch
             listeningSent = key
