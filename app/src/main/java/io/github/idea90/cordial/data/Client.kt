@@ -1192,13 +1192,55 @@ class DiscordClient(context: Context, val userAgent: String) {
         val t = io.github.idea90.cordial.notify.NowPlaying.track ?: return null
         val a = JSONObject().put("type", 2).put("name", t.app).put("details", t.title)
         t.artist?.let { a.put("state", it) }
-        t.album?.let { a.put("assets", JSONObject().put("large_text", it)) }
+        val assets = JSONObject()
+        t.album?.let { assets.put("large_text", it) }
+        // A cover shows only under your own Discord app, once Discord has fetched the picture.
+        val appId = prefs.activityAppId
+        val art = artKeys[t.songKey]
+        if (appId.isNotBlank() && !art.isNullOrEmpty()) {
+            a.put("application_id", appId)
+            assets.put("large_image", art)
+        }
+        if (assets.length() > 0) a.put("assets", assets)
         if (t.durationMs > 0) {
             a.put("timestamps", JSONObject().put("start", t.startedAt).put("end", t.startedAt + t.durationMs))
         } else {
             a.put("timestamps", JSONObject().put("start", t.startedAt))
         }
         return a
+    }
+
+    /** Discord image keys for covers, per song; "" when there's none, so it isn't looked up again. */
+    private val artKeys = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 200
+    }
+
+    /** Works out [t]'s cover once: the app's own link, else iTunes, then has Discord host it. */
+    private suspend fun findArt(t: io.github.idea90.cordial.notify.Track) {
+        val appId = prefs.activityAppId
+        if (appId.isBlank() || artKeys.containsKey(t.songKey)) return
+        val r = rest ?: return
+        val url = t.artUrl ?: if (prefs.artLookup) itunesArt(t) else null
+        val key = if (url == null) null else runCatching { r.externalAsset(appId, url) }.getOrNull()
+        artKeys[t.songKey] = key.orEmpty()
+    }
+
+    /** The cover from Apple's iTunes catalog for the song, 512 pixels across, or null. */
+    private suspend fun itunesArt(t: io.github.idea90.cordial.notify.Track): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        runCatching {
+            val term = java.net.URLEncoder.encode(listOfNotNull(t.artist, t.title).joinToString(" ").take(200), "UTF-8")
+            val conn = java.net.URL("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=$term").openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                o.optJSONArray("results")?.optJSONObject(0)?.optString("artworkUrl100")?.ifBlank { null }
+                    ?.replace("100x100bb", "512x512bb")
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
     }
 
     private var listeningJob: kotlinx.coroutines.Job? = null
@@ -1216,8 +1258,9 @@ class DiscordClient(context: Context, val userAgent: String) {
             val wait = listeningSentAt + 15_000 - System.currentTimeMillis()
             if (wait > 0) delay(wait)
             val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
+            if (t != null) findArt(t)
             // Skipping around within a song moves its start; ignore drifts under 10 seconds.
-            val key = t?.let { "${it.pkg}|${it.title}|${it.artist}|${it.startedAt / 10_000}" }
+            val key = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${prefs.activityAppId}" }
             if (key == listeningSent) return@launch
             listeningSent = key
             listeningSentAt = System.currentTimeMillis()

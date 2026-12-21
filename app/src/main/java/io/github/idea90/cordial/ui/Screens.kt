@@ -767,6 +767,30 @@ fun SettingsScreen(c: DiscordClient) {
                         if (on && !access) io.github.idea90.cordial.notify.NowPlaying.openAccessSettings(context)
                         c.nowPlayingChanged()
                     }
+                    if (p.shareListening) {
+                        var appIdDialog by remember { mutableStateOf(false) }
+                        NiceRow(
+                            Icons2.Palette, "Album art",
+                            if (p.activityAppId.isBlank()) "Off. Discord needs your own app ID to show covers. Tap to add one."
+                            else "On, with app ${p.activityAppId}.",
+                            SetTone.Secondary,
+                        ) { appIdDialog = true }
+                        if (p.activityAppId.isNotBlank()) NiceSwitch(
+                            Icons2.Eye, "Find covers online",
+                            "When the music app doesn't give a picture, look the song up in Apple's iTunes catalog. Sends the song's name to Apple.",
+                            p.artLookup, SetTone.Secondary,
+                        ) { p.setArtLookup(it); c.nowPlayingChanged() }
+                        if (appIdDialog) TextFieldDialog(
+                            "Discord app ID", "Application ID", p.activityAppId, max = 20,
+                            note = "Open discord.com/developers/applications, tap New Application, give it any name, " +
+                                "then copy the Application ID from General Information. Leave empty to turn covers off.",
+                            onClose = { appIdDialog = false },
+                        ) { v ->
+                            val id = v.filter(Char::isDigit)
+                            if (v.isNotBlank() && id.length < 15) c.notice = "That doesn't look like an app ID. It's a long number."
+                            else { p.setActivityAppId(id); c.nowPlayingChanged() }
+                        }
+                    }
                 }
             }
 

@@ -30,7 +30,12 @@ data class Track(
     /** Where playback was at [at] (epoch millis). */
     val positionMs: Long,
     val at: Long,
+    /** A web link to the cover, when the app gives one. */
+    val artUrl: String? = null,
 ) {
+    /** Same song from the same app, wherever it is in the song. */
+    val songKey: String get() = "$pkg|$title|$artist"
+
     /** When the track would have started, given where it is now. */
     val startedAt: Long get() = at - positionMs
 }
@@ -150,6 +155,8 @@ class NowPlayingListener : NotificationListenerService() {
             durationMs = m.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
             positionMs = pos,
             at = now,
+            artUrl = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+                .firstNotNullOfOrNull { k -> m.getString(k)?.takeIf { it.startsWith("https://") || it.startsWith("http://") } },
         )
     }
 }

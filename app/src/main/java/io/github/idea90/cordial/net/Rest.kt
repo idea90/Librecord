@@ -627,6 +627,17 @@ class Rest(private val token: String, private val userAgent: String) {
     suspend fun auditLog(guildId: String, before: String?): JSONObject =
         JSONObject(call { request("/guilds/$guildId/audit-logs?limit=50" + (before?.let { "&before=$it" } ?: "")).get().build() })
 
+    /**
+     * Has Discord fetch and host an image for an activity under your app [appId], giving back the
+     * "mp:…" key to put in the activity's assets.
+     */
+    suspend fun externalAsset(appId: String, url: String): String? {
+        val a = JSONArray(call {
+            request("/applications/$appId/external-assets").post(jsonBody(JSONObject().put("urls", JSONArray().put(url)))).build()
+        })
+        return a.optJSONObject(0)?.optString("external_asset_path")?.ifBlank { null }?.let { "mp:$it" }
+    }
+
     // AutoMod rules
 
     suspend fun automodRules(guildId: String): JSONArray =

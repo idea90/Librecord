@@ -33,6 +33,14 @@ class Prefs(context: Context) {
     var shareListening by mutableStateOf(sp.getBoolean("share_listening", true))
         private set
     @JvmName("changeShareListening") fun setShareListening(v: Boolean) { shareListening = v; sp.edit().putBoolean("share_listening", v).apply() }
+    /** Your own Discord application's id, which Discord needs before it shows album art. Empty for none. */
+    var activityAppId by mutableStateOf(sp.getString("activity_app_id", "") ?: "")
+        private set
+    @JvmName("changeActivityAppId") fun setActivityAppId(v: String) { activityAppId = v; sp.edit().putString("activity_app_id", v).apply() }
+    /** Find covers in Apple's iTunes catalog when the music app doesn't give a link. Sends the song's name to Apple. */
+    var artLookup by mutableStateOf(sp.getBoolean("art_lookup", true))
+        private set
+    @JvmName("changeArtLookup") fun setArtLookup(v: Boolean) { artLookup = v; sp.edit().putBoolean("art_lookup", v).apply() }
     var notifications by mutableStateOf(sp.getBoolean("notifications", true))
         private set
     var notifySound by mutableStateOf(sp.getBoolean("notify_sound", true))
