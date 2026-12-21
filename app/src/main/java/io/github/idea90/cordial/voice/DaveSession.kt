@@ -196,7 +196,9 @@ class DaveSession(
     /** Decrypts a frame from [sender]. Null means drop it (keys not ready, or it failed). */
     @Synchronized
     fun decrypt(sender: Long, frame: ByteArray): ByteArray? {
-        if (handle == 0L || frame.contentEquals(SILENCE)) return frame
+        if (frame.contentEquals(SILENCE)) return frame
+        // No session (closed, or it failed to start): plain frames only, never ciphertext.
+        if (handle == 0L) return if (protocolVersion == 0 && !isDaveFrame(frame)) frame else null
         val available = protocolVersion != 0 && !downgraded
         // Before the group is ready, only plain (non-DAVE) frames from an unencrypted call get through.
         if (!Dave.isReady(handle)) return if (available || isDaveFrame(frame)) null else frame

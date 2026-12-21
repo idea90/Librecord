@@ -99,6 +99,7 @@ class VoiceConnection(
             sendJson = { op, d -> send(op, d) },
             sendBinary = { op, p -> sendBinary(op, p) },
         )
+        // Set even if starting failed: its decrypt then drops frames instead of playing ciphertext.
         runCatching { s.start() }.onFailure { Log.w(TAG, "DAVE start failed: ${it.message}") }
         e2ee = s
         val queued = early.toList()
@@ -124,14 +125,175 @@ class VoiceConnection(
         onDave(op, json, bin)
     }
 
-    fun close() {
+    /** Audio SSRC to user id, learnt from Speaking (op 5) and Client Connect (op 12). */
+    private val speakers = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
+    /** Plays what everyone says; set before connecting. Null plays nothing. */
+    @Volatile var audio: AudioOut? = null
+
+    /** Guards starting the receive thread against [close] running at the same time. */
+    private val life = Any()
+    private var receiver: Thread? = null
+
+    /** Packets received, decrypted and played, for the logs and for checking it works. */
+    @Volatile var received = 0L
+        private set
+
+    /**
+     * Reads voice packets from UDP on its own thread: removes the transport encryption, then the
+     * end-to-end layer, and hands each speaker's Opus frame to [audio].
+     */
+    private fun startReceiving(): Unit = synchronized(life) {
+        if (closed || receiver != null || !Dave.available) return
+        val s = udp ?: return
+        val key = secretKey ?: return
+        val m = Transport.modeOf(mode.orEmpty()) ?: return
+        val h = runCatching { Transport.open(m, key) }.getOrElse { Log.w(TAG, "transport open failed: ${it.message}"); return }
+        receiver = Thread({
+            try {
+                receiveLoop(s, h)
+            } finally {
+                // Only this thread uses the cipher, so it frees it once it's done: never while in use.
+                runCatching { Transport.free(h) }
+            }
+        }, "voice-receive").apply { isDaemon = true; start() }
+        // Keeps the router's UDP mapping open and tells Discord we're still here.
+        scope.launch {
+            var n = 0
+            while (isActive && !closed) {
+                delay(5_000)
+                val ka = ByteBuffer.allocate(8).putInt(n++).putInt(0).array()
+                runCatching { udpTarget?.let { s.send(DatagramPacket(ka, ka.size, it)) } }
+            }
+        }
+    }
+
+    private fun receiveLoop(s: DatagramSocket, h: Long) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+        runCatching { s.soTimeout = 0 }
+        val buf = ByteArray(2048)
+        val p = DatagramPacket(buf, buf.size)
+        var unknown = 0
+        while (!closed) {
+            try {
+                p.setData(buf, 0, buf.size)
+                s.receive(p)
+            } catch (e: Exception) {
+                if (closed || s.isClosed) break else continue
+            }
+            val n = p.length
+            // RTP version 2 only; payload types 72–76 are RTCP reports, which we don't need.
+            if (n < 13 || (buf[0].toInt() and 0xC0) != 0x80) continue
+            val pt = buf[1].toInt() and 0x7F
+            if (pt in 72..76) continue
+            val ssrc = ((buf[8].toInt() and 0xFF) shl 24) or ((buf[9].toInt() and 0xFF) shl 16) or
+                ((buf[10].toInt() and 0xFF) shl 8) or (buf[11].toInt() and 0xFF)
+            val user = speakers[ssrc]
+            if (user == null) {
+                if (unknown++ % 200 == 0) Log.d(TAG, "audio from unknown ssrc $ssrc")
+                continue
+            }
+            val payload = try { Transport.decryptRtp(h, buf, n) } catch (e: Exception) { null } ?: continue
+            val e = e2ee
+            val opus = when {
+                e != null -> e.decrypt(user, payload)
+                daveVersion == 0 -> payload
+                else -> null // End-to-end encrypted, but we have no session: never play ciphertext.
+            } ?: continue
+            received++
+            if (received == 1L || received % 1000 == 0L) Log.d(TAG, "voice packets played: $received")
+            val seq = ((buf[2].toInt() and 0xFF) shl 8) or (buf[3].toInt() and 0xFF)
+            runCatching { audio?.push(user, seq, opus) }
+        }
+    }
+
+    // ---- Sending your voice ----
+
+    /** Guards the send cipher: the capture thread uses it, [close] frees it. */
+    private val sendLock = Any()
+    private var sendCipher = 0L
+    private var outSeq = kotlin.random.Random.nextInt(0x10000)
+    private var outTimestamp = kotlin.random.Random.nextInt()
+    private var outNonce = 0
+    /** Whether Discord has been told we're talking (op 5). */
+    private var speakingSent = false
+    private val sendBuf = DatagramPacket(ByteArray(0), 0)
+
+    /**
+     * Sends one 20 ms Opus frame of your voice. Call from one thread (the mic's). The first frame
+     * after a pause tells Discord you're talking; [stopTalking] ends it.
+     */
+    fun sendOpus(opus: ByteArray) {
         if (closed) return
-        closed = true
+        synchronized(sendLock) {
+            if (!speakingSent) {
+                // Discord drops audio from an SSRC that hasn't announced itself with op 5.
+                send(5, JSONObject().put("speaking", 1).put("delay", 0).put("ssrc", ssrc))
+                speakingSent = true
+            }
+            packet(opus)
+        }
+    }
+
+    /**
+     * Ends a stretch of talking: five frames of Opus silence (so listeners' decoders don't smear
+     * the last word into the next one), then tells Discord you've stopped.
+     */
+    fun stopTalking() {
+        if (closed) return
+        synchronized(sendLock) {
+            if (!speakingSent) return
+            repeat(5) { packet(DaveSession.SILENCE) }
+            send(5, JSONObject().put("speaking", 0).put("delay", 0).put("ssrc", ssrc))
+            speakingSent = false
+        }
+    }
+
+    /** Builds, encrypts and sends one RTP packet. Holds [sendLock]. */
+    private fun packet(opus: ByteArray) {
+        if (closed) return // Checked under the lock, so the cipher is never reopened after close.
+        val s = udp ?: return
+        val target = udpTarget ?: return
+        if (sendCipher == 0L) {
+            val key = secretKey ?: return
+            val m = Transport.modeOf(mode.orEmpty()) ?: return
+            sendCipher = runCatching { Transport.open(m, key) }.getOrDefault(0L)
+            if (sendCipher == 0L) return
+        }
+        // End-to-end first. Null means "not allowed yet" (just joined the group): drop it.
+        val e = e2ee
+        val payload = when {
+            e != null -> e.encrypt(opus)
+            daveVersion == 0 -> opus
+            else -> null
+        } ?: return
+        val header = ByteBuffer.allocate(12).put(0x80.toByte()).put(0x78.toByte())
+            .putShort(outSeq.toShort()).putInt(outTimestamp).putInt(ssrc).array()
+        val bytes = runCatching { Transport.encryptRtp(sendCipher, header, payload, outNonce) }.getOrNull() ?: return
+        outNonce++
+        outSeq = (outSeq + 1) and 0xFFFF
+        outTimestamp += OpusDecoder.FRAME_SAMPLES
+        runCatching {
+            sendBuf.setData(bytes)
+            sendBuf.socketAddress = target
+            s.send(sendBuf)
+        }
+    }
+
+    /** Doesn't block: the receive thread notices and finishes on its own. */
+    fun close() {
+        synchronized(life) {
+            if (closed) return
+            closed = true
+        }
+        synchronized(sendLock) {
+            if (sendCipher != 0L) { runCatching { Transport.free(sendCipher) }; sendCipher = 0L }
+        }
         runCatching { e2ee?.close() }
         heartbeat?.cancel()
         socket?.close(1000, "bye")
         socket = null
-        runCatching { udp?.close() }
+        runCatching { udp?.close() } // Unblocks the receive thread, which then frees the cipher.
         udp = null
         scope.cancel()
     }
@@ -236,11 +398,23 @@ class VoiceConnection(
                     secretKey = it.optJSONArray("secret_key")?.let { a -> ByteArray(a.length()) { i -> a.optInt(i).toByte() } }
                     daveVersion = it.optInt("dave_protocol_version")
                     startDave(daveVersion)
+                    startReceiving()
                     onState(State.Connected(ssrc, mode.orEmpty(), daveVersion))
                 }
-                5 -> d?.let { onSpeaking(it.optString("user_id"), it.optInt("ssrc"), it.optInt("speaking")) }
+                5 -> d?.let {
+                    val uid = it.optString("user_id")
+                    val ssrc = it.optInt("ssrc")
+                    if (uid.isNotBlank() && ssrc != 0) uid.toLongOrNull()?.let { u -> speakers[ssrc] = u }
+                    onSpeaking(uid, ssrc, it.optInt("speaking"))
+                }
                 11 -> d?.optJSONArray("user_ids")?.let { a -> for (i in 0 until a.length()) connected.add(a.optString(i)); onDave(0, null, null) }
                 13 -> d?.optString("user_id")?.let { connected.remove(it); onDave(0, null, null) }
+                // Someone's audio SSRC as soon as they connect, before they first speak.
+                12 -> d?.let {
+                    val u = it.optString("user_id").toLongOrNull()
+                    val a = it.optInt("audio_ssrc")
+                    if (u != null && a != 0) speakers[a] = u
+                }
                 6, 9, 15, 18, 20 -> Unit
                 in 21..31 -> dave(op, d, null)
                 else -> Log.d(TAG, "voice op $op")

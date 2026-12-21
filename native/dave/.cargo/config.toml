@@ -1,0 +1,5 @@
+# Build libopus from source and link it into the library: never use a system or Termux copy.
+[env]
+LIBOPUS_STATIC = "1"
+LIBOPUS_NO_PKG = "1"
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

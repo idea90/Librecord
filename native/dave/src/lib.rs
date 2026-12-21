@@ -5,6 +5,9 @@
 //! (`IllegalStateException` with the reason), and Rust panics are caught so they never cross into
 //! the JVM.
 
+mod opus_codec;
+mod transport;
+
 use std::num::NonZeroU16;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
@@ -269,5 +272,67 @@ pub extern "system" fn Java_io_github_idea90_cordial_voice_Dave_userIds(mut env:
         let arr = env.new_long_array(v.len() as i32).map_err(err)?;
         env.set_long_array_region(&arr, 0, &v).map_err(err)?;
         Ok(arr.into_raw())
+    })
+}
+
+// ---- Voice transport (UDP/RTP) encryption: Kotlin `Transport` ----
+//
+// A `Cipher` never changes after `open`, so one handle is safe to share across threads (the
+// receive and send loops need no lock).
+
+fn cipher<'a>(h: jlong) -> Result<&'a transport::Cipher, String> {
+    if h == 0 {
+        return Err("voice cipher is closed".into());
+    }
+    // SAFETY: `h` came from `Box::into_raw` in `Transport_open` and stays valid until `free`.
+    Ok(unsafe { &*(h as *const transport::Cipher) })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_open(
+    mut env: JNIEnv, _: JClass, mode: jint, key: JByteArray,
+) -> jlong {
+    guard(&mut env, 0, |env| {
+        let k = bytes(env, &key)?;
+        let c = transport::Cipher::new(mode, &k)?;
+        Ok(Box::into_raw(Box::new(c)) as jlong)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_free(_: JNIEnv, _: JClass, h: jlong) {
+    if h != 0 {
+        // SAFETY: see `cipher`; Kotlin zeroes its handle after this.
+        let _ = catch_unwind(|| drop(unsafe { Box::from_raw(h as *mut transport::Cipher) }));
+    }
+}
+
+/// Decrypts the first `length` bytes of `packet`. Null when the packet doesn't authenticate:
+/// stray or damaged UDP packets are normal, so that is not an exception.
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_decryptRtp(
+    mut env: JNIEnv, _: JClass, h: jlong, packet: JByteArray, length: jint,
+) -> jbyteArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let c = cipher(h)?;
+        let p = bytes(env, &packet)?;
+        let n = usize::try_from(length).unwrap_or(0).min(p.len());
+        match c.decrypt_rtp(&p[..n]) {
+            Ok(out) => out_bytes(env, &out),
+            Err(_) => Ok(std::ptr::null_mut()),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_encryptRtp(
+    mut env: JNIEnv, _: JClass, h: jlong, header: JByteArray, payload: JByteArray, nonce: jint,
+) -> jbyteArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let c = cipher(h)?;
+        let hd = bytes(env, &header)?;
+        let pl = bytes(env, &payload)?;
+        let out = c.encrypt_rtp(&hd, &pl, nonce as u32)?;
+        out_bytes(env, &out)
     })
 }

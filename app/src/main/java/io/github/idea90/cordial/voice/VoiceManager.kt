@@ -66,6 +66,18 @@ class VoiceManager(
         }, 15_000)
     }
 
+    /** Whether you've turned off everyone's sound (others see you deafened). */
+    var deafened by mutableStateOf(false)
+        private set
+
+    fun toggleDeafen(on: Boolean) {
+        selfDeaf = on
+        deafened = on
+        conn?.audio?.deafened = on
+        val s = status ?: return
+        if (s.phase != Phase.FAILED) sendGatewayOp(4, stateOp(s.guildId, s.channelId))
+    }
+
     fun leave() {
         val s = status ?: return
         closeConnection()
@@ -130,6 +142,8 @@ class VoiceManager(
             onState = { st -> main.post { if (self != null && conn === self) onConnState(st) } },
             onDave = { _, _, _ -> main.post { if (conn === self) refreshE2ee() } },
         )
+        // Fresh playback per connection; it is closed with it.
+        c.audio = AudioOut().also { a -> a.deafened = selfDeaf; a.start() }
         self = c
         conn = c
         c.connect()
@@ -141,6 +155,7 @@ class VoiceManager(
             is VoiceConnection.State.Connecting -> s.copy(phase = Phase.CONNECTING)
             is VoiceConnection.State.Connected -> s.copy(phase = Phase.CONNECTED, mode = st.mode, daveVersion = st.daveVersion, error = null)
             is VoiceConnection.State.Closed -> {
+                conn?.let { c -> c.close(); runCatching { c.audio?.close() } }
                 conn = null
                 s.copy(phase = Phase.FAILED, error = st.reason)
             }
@@ -155,7 +170,7 @@ class VoiceManager(
     }
 
     private fun closeConnection() {
-        conn?.close()
+        conn?.let { c -> c.close(); runCatching { c.audio?.close() } }
         conn = null
     }
 }

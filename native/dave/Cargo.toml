@@ -6,11 +6,15 @@ publish = false
 description = "Discord's voice end-to-end encryption (DAVE) for Librecord, through JNI."
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+aes-gcm = "=0.10.3"
+chacha20poly1305 = "=0.10.1"
 davey = "=0.2.1"
 jni = "=0.21.1"
+# libopus, built from its bundled source (see .cargo/config.toml).
+opus = "0.4"
 
 [profile.release]
 opt-level = "s"

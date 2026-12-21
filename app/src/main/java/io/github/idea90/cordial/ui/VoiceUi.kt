@@ -62,6 +62,11 @@ fun VoiceBar(c: DiscordClient, modifier: Modifier = Modifier) {
                 Text(where, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(line, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            if (s.phase == VoiceManager.Phase.CONNECTED) {
+                TextButton(onClick = { c.voice.toggleDeafen(!c.voice.deafened) }) {
+                    Text(if (c.voice.deafened) "Undeafen" else "Deafen")
+                }
+            }
             TextButton(onClick = { c.voice.leave() }) {
                 Text(if (s.phase == VoiceManager.Phase.FAILED) "Close" else "Leave", color = MaterialTheme.colorScheme.error)
             }
