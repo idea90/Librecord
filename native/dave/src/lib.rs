@@ -7,6 +7,7 @@
 
 mod opus_codec;
 mod transport;
+mod zstd_stream;
 
 use std::num::NonZeroU16;
 use std::panic::{catch_unwind, AssertUnwindSafe};

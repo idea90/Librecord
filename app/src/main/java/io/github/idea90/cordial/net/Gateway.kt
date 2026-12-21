@@ -37,6 +37,15 @@ class Gateway(
         .readTimeout(0, TimeUnit.SECONDS)
         .build()
 
+    /** Ask Discord to zstd-compress everything it sends, when the native library is there. */
+    private val compress: Boolean by lazy { runCatching { Zstd.available }.getOrDefault(false) }
+
+    /** Compressed bytes received, and what they came to; for seeing how much data is saved. */
+    @Volatile var bytesIn = 0L
+        private set
+    @Volatile var bytesOut = 0L
+        private set
+
     private var socket: WebSocket? = null
     private var heartbeat: Job? = null
     private var reconnectJob: Job? = null
@@ -77,10 +86,10 @@ class Gateway(
         onState(State.CONNECTING)
         val base = resumeUrl ?: "wss://gateway.discord.gg"
         val req = Request.Builder()
-            .url("${base.trimEnd('/')}/?v=10&encoding=json")
+            .url("${base.trimEnd('/')}/?v=10&encoding=json" + if (compress) "&compress=zstd-stream" else "")
             .header("User-Agent", userAgent)
             .build()
-        socket = http.newWebSocket(req, Listener(gen))
+        socket = http.newWebSocket(req, Listener(gen, compress))
     }
 
     private fun send(o: JSONObject) {
@@ -155,7 +164,34 @@ class Gateway(
         }
     }
 
-    private inner class Listener(private val gen: Int) : WebSocketListener() {
+    private inner class Listener(private val gen: Int, compressed: Boolean) : WebSocketListener() {
+        /** This socket's zstd context; one per connection, as Discord requires. 0 when uncompressed. */
+        private var zstd = if (compressed) runCatching { Zstd.create() }.getOrDefault(0L) else 0L
+
+        // Synchronized with decompressing: OkHttp may report a failure from another thread.
+        @Synchronized private fun freeZstd() {
+            if (zstd != 0L) { runCatching { Zstd.free(zstd) }; zstd = 0L }
+        }
+
+        /** Compressed gateway messages arrive as binary frames. */
+        @Synchronized override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+            if (gen != generation) { freeZstd(); return }
+            val h = zstd
+            if (h == 0L) return
+            val raw = bytes.toByteArray()
+            val json = try {
+                Zstd.decompress(h, raw)
+            } catch (e: Exception) {
+                // The stream is broken and can't recover: start a fresh connection.
+                android.util.Log.w("Gateway", "zstd failed: ${e.message}")
+                webSocket.close(4000, "decompress failed")
+                return
+            }
+            bytesIn += raw.size
+            bytesOut += json.size
+            onMessage(webSocket, String(json, Charsets.UTF_8))
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             if (gen != generation) return
             val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
@@ -191,6 +227,9 @@ class Gateway(
                         sessionId = d.optString("session_id").ifBlank { null }
                         resumeUrl = d.optString("resume_gateway_url").ifBlank { null }
                     }
+                    if (type == "READY" && bytesIn > 0) {
+                        android.util.Log.i("Gateway", "zstd: ${bytesIn / 1024} KB received for ${bytesOut / 1024} KB of data (${100 - bytesIn * 100 / bytesOut.coerceAtLeast(1)}% saved)")
+                    }
                     if (type == "READY" || type == "RESUMED") {
                         failures = 0
                         onState(State.CONNECTED)
@@ -209,6 +248,7 @@ class Gateway(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = closed(-1)
 
         private fun closed(code: Int) {
+            freeZstd()
             if (gen != generation || stopped) return
             when (code) {
                 4004 -> {
