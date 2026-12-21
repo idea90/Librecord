@@ -1130,28 +1130,52 @@ private fun Reactions(c: DiscordClient, m: Message, onReact: (Reaction) -> Unit)
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (r in reactions) {
-            Surface(
+            if (r.normalCount > 0 || r.burstCount == 0) Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (r.me) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = if (r.me) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { onReact(r) }, onLongClick = { who = r }),
             ) {
-                Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val id = r.emojiId
-                    if (id != null) {
-                        AsyncImage(model = Cdn.emoji(id, r.animated), contentDescription = r.name, modifier = Modifier.size(20.dp))
-                    } else {
-                        Text(r.name, fontSize = 16.sp)
-                    }
-                    Text(
-                        r.count.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
+                ReactionContent(r, r.normalCount.coerceAtLeast(1))
+            }
+            // Super reactions get their own chip with a glowing edge in the emoji's colors.
+            if (r.burstCount > 0) {
+                val glow = r.burstColors.map { Color(0xFF000000 or (it.toLong() and 0xFFFFFF)) }
+                    .ifEmpty { listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary) }
+                val brush = androidx.compose.ui.graphics.Brush.linearGradient(if (glow.size == 1) glow + glow else glow)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (r.meBurst) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(if (r.meBurst) 2.dp else 1.5.dp, brush),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(
+                        onClickLabel = "Super reaction",
+                        onClick = { if (!m.pending) c.toggleReaction(m, r.apiKey, burst = true) },
+                        onLongClick = { who = r },
+                    ),
+                ) {
+                    ReactionContent(r, r.burstCount, sparkle = true)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReactionContent(r: Reaction, count: Int, sparkle: Boolean = false) {
+    Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        val id = r.emojiId
+        if (id != null) {
+            AsyncImage(model = Cdn.emoji(id, r.animated), contentDescription = r.name, modifier = Modifier.size(20.dp))
+        } else {
+            Text(r.name, fontSize = 16.sp)
+        }
+        if (sparkle) Text("✨", fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp))
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp),
+        )
     }
 }
 

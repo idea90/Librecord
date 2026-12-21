@@ -185,9 +185,10 @@ class Rest(private val token: String, private val userAgent: String) {
 
     private fun emojiPath(key: String) = URLEncoder.encode(key, "UTF-8").replace("+", "%20")
 
-    suspend fun addReaction(channelId: String, messageId: String, emojiKey: String) {
+    suspend fun addReaction(channelId: String, messageId: String, emojiKey: String, burst: Boolean = false) {
+        val q = if (burst) "?location=Message&type=1" else ""
         call {
-            request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}/@me")
+            request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}/@me$q")
                 .put(ByteArray(0).toRequestBody(null)).build()
         }
     }
@@ -197,9 +198,10 @@ class Rest(private val token: String, private val userAgent: String) {
         request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}?limit=100").get().build()
     })
 
-    suspend fun removeReaction(channelId: String, messageId: String, emojiKey: String) {
+    suspend fun removeReaction(channelId: String, messageId: String, emojiKey: String, burst: Boolean = false) {
+        val path = if (burst) "${emojiPath(emojiKey)}/1/@me?location=Message&burst=true" else "${emojiPath(emojiKey)}/@me"
         call {
-            request("/channels/$channelId/messages/$messageId/reactions/${emojiPath(emojiKey)}/@me")
+            request("/channels/$channelId/messages/$messageId/reactions/$path")
                 .delete().build()
         }
     }

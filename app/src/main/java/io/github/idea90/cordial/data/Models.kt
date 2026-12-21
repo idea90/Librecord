@@ -219,9 +219,17 @@ data class Reaction(
     val name: String,
     val emojiId: String?,
     val animated: Boolean,
+    /** Everyone who reacted with it, super reactions included. */
     val count: Int,
     val me: Boolean,
+    /** Super reactions: how many, whether one is yours, and the colors they glow in (0xRRGGBB). */
+    val burstCount: Int = 0,
+    val meBurst: Boolean = false,
+    val burstColors: List<Int> = emptyList(),
 ) {
+    /** Plain reactions only. */
+    val normalCount: Int get() = (count - burstCount).coerceAtLeast(0)
+
     /** Key Discord uses in reaction URLs: the emoji itself, or name:id for custom ones. */
     val apiKey: String get() = if (emojiId != null) "$name:$emojiId" else name
 }

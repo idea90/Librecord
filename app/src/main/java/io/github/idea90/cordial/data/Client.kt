@@ -974,15 +974,19 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    fun toggleReaction(message: Message, emojiKey: String) {
+    /** Adds or takes back your reaction; [burst] for a super reaction (Discord wants Nitro or a free one for those). */
+    fun toggleReaction(message: Message, emojiKey: String, burst: Boolean = false) {
         val r = rest ?: return
-        val mine = message.reactions.firstOrNull { it.apiKey == emojiKey }?.me == true
+        val existing = message.reactions.firstOrNull { it.apiKey == emojiKey }
+        val mine = if (burst) existing?.meBurst == true else existing?.me == true
         scope.launch {
             try {
-                if (mine) r.removeReaction(message.channelId, message.id, emojiKey)
-                else r.addReaction(message.channelId, message.id, emojiKey)
+                if (mine) r.removeReaction(message.channelId, message.id, emojiKey, burst)
+                else r.addReaction(message.channelId, message.id, emojiKey, burst)
             } catch (e: Exception) {
-                notice = errorText(e, "Couldn't change the reaction")
+                notice = if (burst && e is HttpException && e.code in setOf(400, 403)) {
+                    "Couldn't super react: ${e.discordMessage ?: "Discord wants Nitro for that"}."
+                } else errorText(e, "Couldn't change the reaction")
             }
         }
     }
@@ -1270,6 +1274,12 @@ class DiscordClient(context: Context, val userAgent: String) {
         dms.removeAll { it.id == ch.id }
         done()
     }) { it.closeChannel(ch.id) }
+
+    /** Sends a message that was waiting for its time. Throws when it couldn't. */
+    suspend fun sendScheduled(s: ScheduledMessage) {
+        val r = rest ?: throw IOException("Not signed in")
+        r.send(s.channelId, s.text, newNonce(), s.replyToId, emptyList(), flags = if (s.silent) SILENT else 0)
+    }
 
     // ---- Moderation and server management ----
 
@@ -1863,7 +1873,9 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val eid = e.str("id")
                 val animated = e.optBoolean("animated")
                 val add = type == "MESSAGE_REACTION_ADD"
-                scope.launch { changeReaction(cid, mid, uid, name, eid, animated, add) }
+                val burst = d.optBoolean("burst") || d.optInt("type") == 1
+                val colors = Parse.burstColors(d.optJSONArray("burst_colors"))
+                scope.launch { changeReaction(cid, mid, uid, name, eid, animated, add, burst, colors) }
             }
             "MESSAGE_POLL_VOTE_ADD", "MESSAGE_POLL_VOTE_REMOVE" -> {
                 val cid = d.optString("channel_id")
@@ -2267,7 +2279,10 @@ class DiscordClient(context: Context, val userAgent: String) {
         }
     }
 
-    private fun changeReaction(cid: String, mid: String, uid: String, name: String, eid: String?, animated: Boolean, add: Boolean) {
+    private fun changeReaction(
+        cid: String, mid: String, uid: String, name: String, eid: String?, animated: Boolean, add: Boolean,
+        burst: Boolean = false, colors: List<Int> = emptyList(),
+    ) {
         val list = messageLists[cid] ?: return
         val i = list.indexOfFirst { it.id == mid }
         if (i < 0) return
@@ -2275,14 +2290,27 @@ class DiscordClient(context: Context, val userAgent: String) {
         val mine = uid == me?.id
         val key = if (eid != null) "$name:$eid" else name
         val existing = msg.reactions.firstOrNull { it.apiKey == key }
+        val b = if (burst) 1 else 0
         val updated = if (add) {
-            if (existing == null) msg.reactions + Reaction(name, eid, animated, 1, mine)
-            else msg.reactions.map { if (it.apiKey == key) it.copy(count = it.count + 1, me = it.me || mine) else it }
+            if (existing == null) msg.reactions + Reaction(
+                name, eid, animated, 1, mine && !burst, burstCount = b, meBurst = mine && burst, burstColors = colors,
+            )
+            else msg.reactions.map {
+                if (it.apiKey != key) it
+                else it.copy(
+                    count = it.count + 1, burstCount = it.burstCount + b,
+                    me = it.me || (mine && !burst), meBurst = it.meBurst || (mine && burst),
+                    burstColors = it.burstColors.ifEmpty { colors },
+                )
+            }
         } else {
             msg.reactions.mapNotNull {
                 if (it.apiKey != key) it
                 else if (it.count <= 1) null
-                else it.copy(count = it.count - 1, me = if (mine) false else it.me)
+                else it.copy(
+                    count = it.count - 1, burstCount = (it.burstCount - b).coerceAtLeast(0),
+                    me = if (mine && !burst) false else it.me, meBurst = if (mine && burst) false else it.meBurst,
+                )
             }
         }
         list[i] = msg.copy(reactions = updated)

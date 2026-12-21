@@ -129,6 +129,8 @@ class Prefs(context: Context) {
     val saved = androidx.compose.runtime.mutableStateListOf<Message>().apply { addAll(readMessages("saved")) }
     /** Reminders waiting to go off, soonest first. */
     val reminders = androidx.compose.runtime.mutableStateListOf<Reminder>().apply { addAll(readReminders()) }
+    /** Messages waiting to be sent later, soonest first. Kept on the phone; the app sends them when it's time. */
+    val scheduled = androidx.compose.runtime.mutableStateListOf<ScheduledMessage>().apply { addAll(readScheduled()) }
     /** A picture behind your messages (a content address), or empty for none. */
     var wallpaper by mutableStateOf(sp.getString("wallpaper", "") ?: "")
         private set
@@ -244,6 +246,27 @@ class Prefs(context: Context) {
                 Reminder(o.getString("id"), o.getLong("at"), MessageCodec.fromJson(o.getJSONObject("message")))
             }.getOrNull()
         }.sortedBy { it.at }
+    }.getOrDefault(emptyList())
+    fun addScheduled(s: ScheduledMessage) {
+        scheduled.add(s)
+        scheduled.sortBy { it.at }
+        writeScheduled()
+    }
+    fun removeScheduled(id: String): ScheduledMessage? {
+        val at = scheduled.indexOfFirst { it.id == id }
+        if (at < 0) return null
+        val s = scheduled.removeAt(at)
+        writeScheduled()
+        return s
+    }
+    private fun writeScheduled() {
+        val a = JSONArray()
+        for (s in scheduled) a.put(s.toJson())
+        sp.edit().putString("scheduled", a.toString()).commit()
+    }
+    private fun readScheduled(): List<ScheduledMessage> = runCatching {
+        val a = JSONArray(sp.getString("scheduled", "[]"))
+        (0 until a.length()).mapNotNull { i -> runCatching { ScheduledMessage.fromJson(a.getJSONObject(i)) }.getOrNull() }.sortedBy { it.at }
     }.getOrDefault(emptyList())
     private fun readMessages(key: String): List<Message> = runCatching {
         val a = JSONArray(sp.getString(key, "[]"))

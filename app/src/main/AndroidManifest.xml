@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Scheduled messages go out on time; without it they may be a few minutes late. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
@@ -96,6 +98,10 @@
 
         <receiver
             android:name=".notify.ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".notify.ScheduledReceiver"
             android:exported="false" />
 
         <provider

@@ -234,7 +234,15 @@ object Parse {
             animated = e.optBoolean("animated"),
             count = o.optInt("count", 1),
             me = o.optBoolean("me"),
+            burstCount = o.optJSONObject("count_details")?.optInt("burst") ?: 0,
+            meBurst = o.optBoolean("me_burst"),
+            burstColors = burstColors(o.optJSONArray("burst_colors")),
         )
+    }
+
+    /** "#RRGGBB" strings to colors, skipping bad ones. */
+    fun burstColors(a: JSONArray?): List<Int> = (0 until (a?.length() ?: 0)).mapNotNull {
+        a!!.optString(it).removePrefix("#").takeIf { s -> s.length == 6 }?.toIntOrNull(16)
     }
 
     fun poll(o: JSONObject): Poll {

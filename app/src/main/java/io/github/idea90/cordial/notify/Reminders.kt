@@ -37,6 +37,7 @@ object Reminders {
     /** Sets every alarm again, after a restart or an update. */
     fun scheduleAll(context: Context, prefs: Prefs) {
         for (r in prefs.reminders.toList()) schedule(context, r)
+        ScheduledSend.scheduleAll(context, prefs)
     }
 
     private fun schedule(context: Context, r: Reminder) {

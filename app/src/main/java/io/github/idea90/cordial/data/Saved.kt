@@ -6,6 +6,29 @@ import org.json.JSONObject
 /** A reminder about a message, shown as a notification at [at] (milliseconds). */
 data class Reminder(val id: String, val at: Long, val message: Message)
 
+/** A message to send at [at]. Text only: files would be too big to keep waiting on the phone. */
+data class ScheduledMessage(
+    val id: String,
+    val at: Long,
+    val channelId: String,
+    val text: String,
+    val silent: Boolean = false,
+    val replyToId: String? = null,
+    /** Failed sends so far; it's given up on after a few. */
+    val tries: Int = 0,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("channel", channelId).put("text", text)
+        .put("silent", silent).put("reply", replyToId ?: JSONObject.NULL).put("tries", tries)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ScheduledMessage(
+            id = o.getString("id"), at = o.getLong("at"), channelId = o.getString("channel"), text = o.getString("text"),
+            silent = o.optBoolean("silent"), replyToId = o.optString("reply").takeIf { it.isNotBlank() && it != "null" },
+            tries = o.optInt("tries"),
+        )
+    }
+}
+
 /** Turns a message into JSON and back, for saved messages and reminders kept on the phone. */
 object MessageCodec {
     fun toJson(m: Message, guildId: String?): JSONObject {

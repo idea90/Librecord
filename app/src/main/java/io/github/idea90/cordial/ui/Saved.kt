@@ -2,6 +2,7 @@ package io.github.idea90.cordial.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,14 +51,14 @@ fun remindLabel(context: Context, p: Prefs, at: Long): String {
 
 /** Choices for when to be reminded about a message. */
 @Composable
-fun RemindSheet(onClose: () -> Unit, onPick: (Long) -> Unit) {
+fun RemindSheet(onClose: () -> Unit, title: String = "Remind me", onPick: (Long) -> Unit) {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
     val tomorrow9 = Calendar.getInstance().apply {
         add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
     }.timeInMillis
     AppSheet(onClose) {
-        SheetLabel("Remind me")
+        SheetLabel(title)
         SheetItem("In 20 minutes", Icons2.Alarm) { onPick(now + 20 * 60_000L) }
         SheetItem("In 1 hour", Icons2.Alarm) { onPick(now + 60 * 60_000L) }
         SheetItem("In 3 hours", Icons2.Alarm) { onPick(now + 3 * 60 * 60_000L) }
@@ -85,11 +86,39 @@ fun SavedScreen(c: DiscordClient) {
     var removing by remember { mutableStateOf<Message?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         BackBar("Saved", "Kept on this phone only", onBack = { nav.back() })
-        if (p.saved.isEmpty() && p.reminders.isEmpty()) {
-            CenterNote("Nothing saved yet. Long-press a message and pick Save message or Remind me.")
+        if (p.saved.isEmpty() && p.reminders.isEmpty() && p.scheduled.isEmpty()) {
+            CenterNote("Nothing saved yet. Long-press a message and pick Save message or Remind me. Hold the send button to schedule a message.")
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (p.scheduled.isNotEmpty()) {
+                item(key = "sch-label") { Label("Scheduled messages") }
+                items(p.scheduled.toList(), key = { "q" + it.id }) { s ->
+                    val ch = c.channel(s.channelId)
+                    val place = when {
+                        ch == null -> "a chat"
+                        ch.isDm -> ch.title
+                        else -> "#" + ch.name + (c.guild(ch.guildId)?.let { " in " + it.name } ?: "")
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().clickable { nav.openChannel(s.channelId) }
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                remindLabel(context, p, s.at).replaceFirstChar { it.uppercase() } + " · " + place +
+                                    (if (s.tries > 0) " · retrying" else ""),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { io.github.idea90.cordial.notify.ScheduledSend.cancel(context, p, s.id) }) { Text("Cancel") }
+                        }
+                        Text(s.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (p.reminders.isNotEmpty()) {
                 item(key = "rem-label") { Label("Reminders") }
                 items(p.reminders.toList(), key = { "r" + it.id }) { r ->

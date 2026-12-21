@@ -198,6 +198,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var confirmDelete by remember { mutableStateOf<Message?>(null) }
     var remindFor by remember { mutableStateOf<Message?>(null) }
+    var scheduling by remember { mutableStateOf(false) }
     var threadFrom by remember { mutableStateOf<Message?>(null) }
     var forwardFor by remember { mutableStateOf<Message?>(null) }
     var command by remember { mutableStateOf<io.github.idea90.cordial.data.CommandEntry?>(null) }
@@ -207,6 +208,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     }
     var picker by remember { mutableStateOf(false) }
     var reactPicker by remember { mutableStateOf<Message?>(null) }
+    var superPicker by remember { mutableStateOf<Message?>(null) }
     var channelMenu by remember { mutableStateOf(false) }
     var flashId by remember { mutableStateOf<String?>(null) }
     val recorder = remember { VoiceRecorder(context.applicationContext) }
@@ -644,6 +646,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                         }
                         text = ""
                     },
+                    onSchedule = { if (editing == null) scheduling = true },
                 )
             }
             }
@@ -684,6 +687,9 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     }
     reactPicker?.let { m ->
         PickerSheet(c, channel?.guildId, reactOnly = true, onEmoji = { e -> reactPicker = null; c.toggleReaction(m, e.reactionKey) }, onClose = { reactPicker = null })
+    }
+    superPicker?.let { m ->
+        PickerSheet(c, channel?.guildId, reactOnly = true, onEmoji = { e -> superPicker = null; c.toggleReaction(m, e.reactionKey, burst = true) }, onClose = { superPicker = null })
     }
     if (channelMenu && channel != null) ChannelMenuSheet(c, channel) { channelMenu = false }
 
@@ -732,6 +738,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             } else if (!m.pending) {
                 if (channel == null || c.canSend(channel)) item("Reply", Icons2.Reply) { editing = null; replyTo = m }
                 if (mine && m.isNormal()) item("Edit", Icons2.Edit) { replyTo = null; editing = m; text = m.content }
+                item("Super react", Icons2.Star) { superPicker = m }
                 if (canForward(m)) item("Forward", Icons2.Forward) { forwardFor = m }
                 item("Mark unread", Icons2.Inbox) {
                     c.markUnread(m)
@@ -805,6 +812,32 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         }
     }
 
+    if (scheduling) {
+        RemindSheet(onClose = { scheduling = false }, title = "Send later") { at ->
+            scheduling = false
+            var raw = text.trim()
+            var silent = false
+            SILENT_PREFIX.find(raw)?.let { raw = raw.substring(it.range.last + 1).trim(); silent = true }
+            raw = io.github.idea90.cordial.data.PluginFormat.applyReplacements(raw, c.prefs.plugins.replacements)
+            val body = resolveMentions(c, channel, raw)
+            when {
+                uploads.isNotEmpty() -> c.notice = "Messages with files can't be scheduled yet. Remove the files first."
+                body.isEmpty() -> Unit
+                else -> {
+                    io.github.idea90.cordial.notify.ScheduledSend.add(
+                        context, c.prefs,
+                        io.github.idea90.cordial.data.ScheduledMessage(
+                            "s" + System.currentTimeMillis(), at, channelId, body.take(2000), silent, replyTo?.id,
+                        ),
+                    )
+                    c.notice = "Scheduled for " + remindLabel(context, c.prefs, at) + ". See Saved to change it."
+                    text = ""
+                    replyTo = null
+                }
+            }
+        }
+    }
+
     confirmDelete?.let { m ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -866,6 +899,7 @@ private fun Composer(
     onRemoveUpload: (Upload) -> Unit,
     onToggleSpoiler: (Upload) -> Unit,
     onSend: (silent: Boolean) -> Unit,
+    onSchedule: () -> Unit = {},
 ) {
     var tfv by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     val value = if (tfv.text == text) tfv else TextFieldValue(text, TextRange(text.length))
@@ -1057,6 +1091,11 @@ private fun Composer(
                                 text = { Text("Send silently") },
                                 leadingIcon = { Icon(Icons2.BellOff, contentDescription = null) },
                                 onClick = { silentMenu = false; onSend(true) },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Schedule message") },
+                                leadingIcon = { Icon(Icons2.Alarm, contentDescription = null) },
+                                onClick = { silentMenu = false; onSchedule() },
                             )
                         }
                     }
