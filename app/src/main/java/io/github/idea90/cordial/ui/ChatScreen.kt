@@ -491,6 +491,13 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                                 }
                             }
                         }
+                        if (channel?.type == io.github.idea90.cordial.data.ChannelType.VOICE) {
+                            // Join opens the call screen; already in this call, it just reopens it.
+                            IconButton(onClick = {
+                                c.voice.join(channel.guildId, channel.id)
+                                c.voice.screenOpen = true
+                            }) { Icon(Icons2.Volume, contentDescription = "Join voice", tint = MaterialTheme.colorScheme.primary) }
+                        }
                         IconButton(onClick = { nav.push("search/" + (channel?.guildId ?: "@me:$channelId")) }) {
                             Icon(Icons.Filled.Search, contentDescription = "Search")
                         }

@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> Box(Modifier.fillMaxSize()) {
                         Home(c, pendingChannel, onOpened = { pendingChannel = null })
-                        VoiceBar(c, Modifier.align(Alignment.BottomCenter))
+                        if (c.voice.screenOpen && c.voice.status != null) CallScreen(c) else VoiceBar(c, Modifier.align(Alignment.BottomCenter))
                     }
                 }
             }

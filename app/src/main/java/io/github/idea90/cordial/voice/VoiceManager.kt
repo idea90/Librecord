@@ -56,6 +56,36 @@ class VoiceManager(
     private var selfMute = true
     private var selfDeaf = false
 
+    // ---- For the call screen ----
+
+    /** Whether the full call screen is showing (else the small voice bar). */
+    var screenOpen by mutableStateOf(false)
+
+    /** User ids of the other people talking right now. */
+    var speaking by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Whether your own mic is picking up talk right now. */
+    var selfTalking by mutableStateOf(false)
+        private set
+
+    private val volumePrefs = appContext.getSharedPreferences("voice_volumes", Context.MODE_PRIVATE)
+
+    /** How loud you've set someone, 0f (silent) to 2f (double); 1f unless changed. */
+    fun volumeOf(userId: String): Float = volumePrefs.getFloat(userId, 1f)
+
+    /** Sets how loud someone is for you only. Remembered for later calls. */
+    fun setVolume(userId: String, volume: Float) {
+        volumePrefs.edit().putFloat(userId, volume).apply()
+        userId.toLongOrNull()?.let { conn?.audio?.setVolume(it, volume) }
+    }
+
+    /** On the main thread, about every 100 ms: who's loud enough to count as talking. */
+    private fun onLevels(levels: Map<Long, Float>) {
+        val now = levels.filterValues { it > TALK_LEVEL }.keys.mapTo(HashSet()) { it.toString() }
+        if (now != speaking) speaking = now
+    }
+
     /** Joins a voice channel ([guildId] null for a DM or group call). Leaves any other first. */
     fun join(guildId: String?, channelId: String) {
         if (status?.channelId == channelId && status?.phase != Phase.FAILED) return
@@ -98,6 +128,8 @@ class VoiceManager(
     fun toggleMute(on: Boolean) {
         selfMute = on
         muted = on
+        // A fresh try: forget an earlier "couldn't open the microphone".
+        status?.let { if (it.phase == Phase.CONNECTED && it.error != null) status = it.copy(error = null) }
         if (!on && selfDeaf) { selfDeaf = false; deafened = false; conn?.audio?.deafened = false }
         applyMic()
         sendState()
@@ -131,12 +163,18 @@ class VoiceManager(
         private var active = true
         private var encoder = 0L
         private var talking = false
+        /** What the call screen was last told. */
+        private var shown = false
         private val out = ByteArray(1500)
         val input = AudioIn(::frame)
 
         /** Each 20 ms of mic audio, on the capture thread: encode and send while you're talking. */
         private fun frame(pcm: ShortArray, speaking: Boolean) = synchronized(this) {
             if (!active) return@synchronized
+            if (speaking != shown) {
+                shown = speaking
+                main.post { if (mic === this) selfTalking = speaking }
+            }
             if (speaking) {
                 if (encoder == 0L) encoder = runCatching { Opus.encoderNew(BITRATE) }.getOrDefault(0L)
                 if (encoder == 0L) return@synchronized
@@ -183,6 +221,7 @@ class VoiceManager(
             }
         } else if (!want && mic != null) {
             mic?.end()
+            selfTalking = false
             mic = null
         }
         VoiceService.update(appContext, status?.let { s -> where(s) }, micOn = mic != null)
@@ -278,7 +317,12 @@ class VoiceManager(
             onDave = { _, _, _ -> main.post { if (conn === self) refreshE2ee() } },
         )
         // Fresh playback per connection; it is closed with it.
-        c.audio = AudioOut(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).also { a -> a.deafened = selfDeaf; a.start() }
+        c.audio = AudioOut(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).also { a ->
+            a.deafened = selfDeaf
+            for ((id, v) in volumePrefs.all) if (v is Float) id.toLongOrNull()?.let { a.setVolume(it, v) }
+            a.onLevels = { l -> main.post { if (self != null && conn === self) onLevels(l) } }
+            a.start()
+        }
         self = c
         conn = c
         c.connect()
@@ -311,6 +355,8 @@ class VoiceManager(
     /** Closes the voice server connection (when leaving, failing, or moving servers). Call mode stays. */
     private fun closeConnection() {
         mic?.end()
+        selfTalking = false
+        speaking = emptySet()
         mic = null
         live = null
         conn?.let { c -> c.close(); runCatching { c.audio?.close() } }
@@ -322,6 +368,7 @@ class VoiceManager(
         closeConnection()
         routeAudio(false)
         VoiceService.update(appContext, null, micOn = false)
+        screenOpen = false
     }
 
     private fun where(s: Status): String = channelName(s.channelId) ?: "Voice"
@@ -329,6 +376,8 @@ class VoiceManager(
     private companion object {
         /** Discord's default voice bitrate. */
         const val BITRATE = 64_000
+        /** Loudness (0..1) above which someone shows as talking: about -40 dB. */
+        const val TALK_LEVEL = 0.01f
         val HEADSETS = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
