@@ -1217,7 +1217,11 @@ class DiscordClient(context: Context, val userAgent: String) {
         sessions ?: return null
         val list = (0 until sessions.length()).mapNotNull { sessions.optJSONObject(it) }
         val all = list.firstOrNull { it.optString("session_id") == "all" }
-        val acts = if (all != null) Parse.activities(all) else list.flatMap { Parse.activities(it) }
+        // This phone's own session comes first: a session left behind by a restart can keep an old
+        // song in Discord's merged view for a while, and it would otherwise win.
+        val mine = gateway?.sessionId?.let { id -> list.firstOrNull { it.optString("session_id") == id } }
+        val acts = (mine?.let { Parse.activities(it) }.orEmpty()) +
+            (if (all != null) Parse.activities(all) else list.flatMap { Parse.activities(it) })
         return acts.distinctBy { it.type to it.name }
     }
 
@@ -1403,24 +1407,36 @@ class DiscordClient(context: Context, val userAgent: String) {
      * Sends your status again when the song changes, is paused or is skipped through. Waits a moment
      * for players to settle, and sends at most every 15 seconds, so Discord's limits aren't hit.
      */
+    /** Something changed since the update in progress started looking; it goes round once more. */
+    private var listeningDirty = false
+
     fun nowPlayingChanged() {
-        listeningJob?.cancel()
+        listeningDirty = true
+        // An update already in progress picks up the change. Restarting it instead would cancel
+        // slow cover uploads, and players that report often would keep it from ever sending.
+        if (listeningJob?.isActive == true) return
         listeningJob = scope.launch {
-            delay(1500)
-            val wait = listeningSentAt + 15_000 - System.currentTimeMillis()
-            if (wait > 0) delay(wait)
-            val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
-            if (t != null) { findArt(t); appIconKey(t.pkg) }
-            val g = io.github.idea90.cordial.notify.GameWatch.game?.takeIf { prefs.shareGames }
-            if (g != null) appIconKey(g.pkg)
-            // Skipping around within a song moves its start; ignore drifts under 10 seconds.
-            val song = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${iconKeys[it.pkg]?.first}|${prefs.activityAppId}" }
-            val game = g?.let { "${it.pkg}|${it.since}|${iconKeys[it.pkg]?.first}" }
-            val key = if (song == null && game == null) null else "$song#$game"
-            if (key == listeningSent) return@launch
-            listeningSent = key
-            listeningSentAt = System.currentTimeMillis()
-            gateway?.sendOp(3, presenceJson())
+            while (listeningDirty) {
+                listeningDirty = false
+                delay(1500)
+                val wait = listeningSentAt + 15_000 - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
+                if (t != null) { findArt(t); appIconKey(t.pkg) }
+                val g = io.github.idea90.cordial.notify.GameWatch.game?.takeIf { prefs.shareGames }
+                if (g != null) appIconKey(g.pkg)
+                // The song may have moved on while its cover was found; send what's playing now.
+                val now = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
+                if (now?.songKey != t?.songKey) { listeningDirty = true; continue }
+                // Skipping around within a song moves its start; ignore drifts under 10 seconds.
+                val song = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${iconKeys[it.pkg]?.first}|${prefs.activityAppId}" }
+                val game = g?.let { "${it.pkg}|${it.since}|${iconKeys[it.pkg]?.first}" }
+                val key = if (song == null && game == null) null else "$song#$game"
+                if (key == listeningSent) continue
+                listeningSent = key
+                listeningSentAt = System.currentTimeMillis()
+                gateway?.sendOp(3, presenceJson())
+            }
         }
     }
 

@@ -81,8 +81,12 @@ object NowPlaying {
 
     internal fun update(t: Track?) {
         if (t == track) return
+        val old = track
         track = t
-        onChange?.invoke()
+        // Players report their position every few seconds; that alone isn't news.
+        val sameSpot = t != null && old != null && t.songKey == old.songKey && t.artUrl == old.artUrl &&
+            kotlin.math.abs(t.startedAt - old.startedAt) < 5_000
+        if (!sameSpot) onChange?.invoke()
     }
 
     fun hasAccess(context: Context): Boolean =
