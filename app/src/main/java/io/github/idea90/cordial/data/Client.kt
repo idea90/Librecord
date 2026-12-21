@@ -159,9 +159,33 @@ class DiscordClient(context: Context, val userAgent: String) {
     /** Unknown channels being looked up (or that failed lately), with the messages waiting on them. */
     private val channelLookups = HashMap<String, ArrayList<Message>>()
 
+    private val appContext: Context = context.applicationContext
+
     init {
         if (token != null) start()
         io.github.idea90.cordial.notify.NowPlaying.onChange = { nowPlayingChanged() }
+        watchGames()
+    }
+
+    /** Checks every 20 seconds which game is open, while sharing games is on and allowed. */
+    private fun watchGames() {
+        scope.launch {
+            while (true) {
+                if (prefs.shareGames && token != null) {
+                    // Cheap (only new usage events), and it sets Compose state, so it runs here on main.
+                    val changed = runCatching { io.github.idea90.cordial.notify.GameWatch.check(appContext) }.getOrDefault(false)
+                    if (changed) nowPlayingChanged()
+                }
+                delay(20_000)
+            }
+        }
+    }
+
+    /** "Playing Roblox", with how long it's been open. */
+    private fun playingActivity(): JSONObject? {
+        if (!prefs.shareGames || prefs.status == "invisible") return null
+        val g = io.github.idea90.cordial.notify.GameWatch.game ?: return null
+        return JSONObject().put("type", 0).put("name", g.name).put("timestamps", JSONObject().put("start", g.since))
     }
 
     // ---- Sign in, accounts and sign out ----
@@ -1182,6 +1206,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (custom.isNotBlank()) {
             activities.put(JSONObject().put("type", 4).put("name", "Custom Status").put("state", custom))
         }
+        playingActivity()?.let { activities.put(it) }
         listeningActivity()?.let { activities.put(it) }
         return JSONObject().put("status", prefs.status).put("since", 0).put("activities", activities).put("afk", false)
     }
@@ -1274,7 +1299,9 @@ class DiscordClient(context: Context, val userAgent: String) {
             val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
             if (t != null) findArt(t)
             // Skipping around within a song moves its start; ignore drifts under 10 seconds.
-            val key = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${prefs.activityAppId}" }
+            val song = t?.let { "${it.songKey}|${it.startedAt / 10_000}|${artKeys[it.songKey]}|${prefs.activityAppId}" }
+            val game = io.github.idea90.cordial.notify.GameWatch.game?.takeIf { prefs.shareGames }?.let { "${it.pkg}|${it.since}" }
+            val key = if (song == null && game == null) null else "$song#$game"
             if (key == listeningSent) return@launch
             listeningSent = key
             listeningSentAt = System.currentTimeMillis()

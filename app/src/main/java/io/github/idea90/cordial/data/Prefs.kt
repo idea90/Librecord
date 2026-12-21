@@ -33,6 +33,10 @@ class Prefs(context: Context) {
     var shareListening by mutableStateOf(sp.getBoolean("share_listening", true))
         private set
     @JvmName("changeShareListening") fun setShareListening(v: Boolean) { shareListening = v; sp.edit().putBoolean("share_listening", v).apply() }
+    /** Show the game open on this phone, like Roblox, as "Playing …" on your profile. */
+    var shareGames by mutableStateOf(sp.getBoolean("share_games", true))
+        private set
+    @JvmName("changeShareGames") fun setShareGames(v: Boolean) { shareGames = v; sp.edit().putBoolean("share_games", v).apply() }
     /** Your own Discord application's id, which Discord needs before it shows album art. Empty for none. */
     var activityAppId by mutableStateOf(sp.getString("activity_app_id", "") ?: "")
         private set

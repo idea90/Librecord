@@ -767,6 +767,22 @@ fun SettingsScreen(c: DiscordClient) {
                         if (on && !access) io.github.idea90.cordial.notify.NowPlaying.openAccessSettings(context)
                         c.nowPlayingChanged()
                     }
+                    val usage = remember(back) { io.github.idea90.cordial.notify.GameWatch.hasAccess(context) }
+                    val game = io.github.idea90.cordial.notify.GameWatch.game
+                    NiceSwitch(
+                        Icons2.Extension, "Share the game you're playing",
+                        when {
+                            !p.shareGames -> "Show games open on this phone, like Roblox, as \"Playing\" on your profile."
+                            !usage -> "Needs usage access, once. Tap to allow it."
+                            game != null -> "Now: ${game.name}"
+                            else -> "On. Shows Roblox and other games while they're open."
+                        },
+                        p.shareGames && usage, if (p.shareGames && !usage) SetTone.Error else SetTone.Secondary,
+                    ) { on ->
+                        p.setShareGames(on)
+                        if (on && !usage) io.github.idea90.cordial.notify.GameWatch.openAccessSettings(context)
+                        c.nowPlayingChanged()
+                    }
                     if (p.shareListening) {
                         var appIdDialog by remember { mutableStateOf(false) }
                         NiceRow(
