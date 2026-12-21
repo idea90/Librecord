@@ -777,7 +777,7 @@ fun SettingsScreen(c: DiscordClient) {
                         ) { appIdDialog = true }
                         if (p.activityAppId.isNotBlank()) NiceSwitch(
                             Icons2.Eye, "Find covers online",
-                            "When the music app doesn't give a picture, look the song up in Apple's iTunes catalog. Sends the song's name to Apple.",
+                            "When the music app doesn't give a picture, look the song up in Apple's iTunes and Deezer's catalogs. Sends the song's name to them.",
                             p.artLookup, SetTone.Secondary,
                         ) { p.setArtLookup(it); c.nowPlayingChanged() }
                         if (appIdDialog) TextFieldDialog(

@@ -1220,27 +1220,41 @@ class DiscordClient(context: Context, val userAgent: String) {
         val appId = prefs.activityAppId
         if (appId.isBlank() || artKeys.containsKey(t.songKey)) return
         val r = rest ?: return
-        val url = t.artUrl ?: if (prefs.artLookup) itunesArt(t) else null
+        val url = t.artUrl ?: if (prefs.artLookup) itunesArt(t) ?: deezerArt(t) else null
         val key = if (url == null) null else runCatching { r.externalAsset(appId, url) }.getOrNull()
         artKeys[t.songKey] = key.orEmpty()
     }
 
-    /** The cover from Apple's iTunes catalog for the song, 512 pixels across, or null. */
-    private suspend fun itunesArt(t: io.github.idea90.cordial.notify.Track): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    /** Fetches a small JSON answer from a public music catalog, or null. */
+    private suspend fun catalogJson(url: String): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
         runCatching {
-            val term = java.net.URLEncoder.encode(listOfNotNull(t.artist, t.title).joinToString(" ").take(200), "UTF-8")
-            val conn = java.net.URL("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=$term").openConnection() as java.net.HttpURLConnection
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
             try {
-                if (conn.responseCode != 200) return@runCatching null
-                val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                o.optJSONArray("results")?.optJSONObject(0)?.optString("artworkUrl100")?.ifBlank { null }
-                    ?.replace("100x100bb", "512x512bb")
+                if (conn.responseCode != 200) null
+                else JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             } finally {
                 conn.disconnect()
             }
         }.getOrNull()
+    }
+
+    /** The cover from Apple's iTunes catalog for the song, 512 pixels across, or null. */
+    private suspend fun itunesArt(t: io.github.idea90.cordial.notify.Track): String? {
+        val term = java.net.URLEncoder.encode(listOfNotNull(t.artist, t.title).joinToString(" ").take(200), "UTF-8")
+        return catalogJson("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=$term")
+            ?.optJSONArray("results")?.optJSONObject(0)?.optString("artworkUrl100")?.ifBlank { null }
+            ?.replace("100x100bb", "512x512bb")
+    }
+
+    /** The cover from Deezer's catalog, 500 pixels across, or null. Tried when iTunes finds nothing. */
+    private suspend fun deezerArt(t: io.github.idea90.cordial.notify.Track): String? {
+        val q = java.net.URLEncoder.encode(
+            (t.artist?.let { "artist:\"${it.replace("\"", "")}\" " } ?: "") + "track:\"${t.title.replace("\"", "")}\"", "UTF-8",
+        )
+        val album = catalogJson("https://api.deezer.com/search?limit=1&q=$q")?.optJSONArray("data")?.optJSONObject(0)?.optJSONObject("album")
+        return album?.optString("cover_big")?.ifBlank { null }?.takeIf { it.startsWith("https://") }
     }
 
     private var listeningJob: kotlinx.coroutines.Job? = null
