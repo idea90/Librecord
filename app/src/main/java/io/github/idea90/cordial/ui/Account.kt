@@ -682,6 +682,7 @@ fun ConnectionsScreen(c: DiscordClient) {
                 Column {
                     ListItem(
                         headlineContent = { Text(connectionName(type), fontWeight = FontWeight.SemiBold) },
+                        leadingContent = { ConnectionTile(type) },
                         supportingContent = {
                             Text(
                                 conn.optString("name") +

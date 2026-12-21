@@ -204,12 +204,7 @@ internal fun ConnectionRows(list: List<Connection>) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(connectionColor(conn.type)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(connectionName(conn.type).take(1), fontWeight = FontWeight.Black, color = Color.White)
-            }
+            ConnectionTile(conn.type)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(conn.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -492,5 +487,18 @@ private fun RowScope.Stat(value: String, label: String, color: Color, onClick: (
     ) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A connection's logo on its brand colour, or its first letter when there's no logo. */
+@Composable
+internal fun ConnectionTile(type: String, size: androidx.compose.ui.unit.Dp = 38.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size / 3)).background(connectionColor(type)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val logo = BrandIcons.forType(type)
+        if (logo != null) Icon(logo, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.58f))
+        else Text(connectionName(type).take(1), fontWeight = FontWeight.Black, color = Color.White)
     }
 }
