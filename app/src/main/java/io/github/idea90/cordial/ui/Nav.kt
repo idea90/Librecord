@@ -59,8 +59,7 @@ class Nav(private val c: DiscordClient, val stack: SnapshotStateList<String>, pr
         ch.guildId?.let { gid -> if (!ch.isForum && ch.type != ChannelType.VOICE && ch.type != ChannelType.STAGE) lastChannel[gid] = ch.parentId?.takeIf { ch.isThread } ?: ch.id }
         when {
             ch.isForum -> push("forum/$id")
-            ch.type == ChannelType.VOICE || ch.type == ChannelType.STAGE ->
-                c.notice = "Voice calls aren't in Librecord yet. You can see who's in the channel from the list."
+            ch.type == ChannelType.STAGE -> c.notice = "Stage channels aren't in Librecord yet."
             ch.type == ChannelType.CATEGORY -> Unit
             else -> push("chat/$id")
         }

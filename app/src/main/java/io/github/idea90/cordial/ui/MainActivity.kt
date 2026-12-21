@@ -117,7 +117,6 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> Box(Modifier.fillMaxSize()) {
                         Home(c, pendingChannel, onOpened = { pendingChannel = null })
-                        if (c.voice.screenOpen && c.voice.status != null) CallScreen(c) else VoiceBar(c, Modifier.align(Alignment.BottomCenter))
                     }
                 }
             }
@@ -262,6 +261,20 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
         }
         }
         }
+        CordialTheme(c.prefs) {
+            Box(Modifier.fillMaxSize()) {
+                val incoming = c.calls.incoming
+                when {
+                    c.voice.screenOpen && c.voice.status != null -> CallScreen(
+                        c,
+                        onChat = { id -> c.voice.screenOpen = false; if (nav.top != "chat/$id") nav.openChannel(id) },
+                        onProfile = { user, guild -> nav.openProfile(user, guild) },
+                    )
+                    incoming == null -> VoiceBar(c, Modifier.align(Alignment.BottomCenter))
+                }
+                if (incoming != null) IncomingCallBar(c, incoming, Modifier.align(Alignment.BottomCenter))
+            }
+        }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }
         nav.serverInfo?.let { gid -> ServerInfoSheet(c, gid) { nav.serverInfo = null } }
         nav.invite?.let { code -> InviteSheet(c, code) { nav.invite = null } }
@@ -305,6 +318,7 @@ private fun RouteContent(c: DiscordClient, route: String?, arg: String, nav: Nav
         route == "account" -> AccountScreen(c)
         route == "privacy" -> PrivacyScreen(c)
         route == "devices" -> DevicesScreen(c)
+        route == "voice" -> VoiceSettingsScreen(c)
         route == "connections" -> ConnectionsScreen(c)
         route == "requests" -> RequestsScreen(c)
         route == "me" -> MyProfileScreen(c)

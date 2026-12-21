@@ -748,6 +748,12 @@ fun SettingsScreen(c: DiscordClient) {
             }
 
             item {
+                SettingsGroup("Calls") {
+                    NiceRow(Icons2.Mic, "Voice & calls", "Mic test, sensitivity, push to talk and sounds.", SetTone.Secondary) { nav.push("voice") }
+                }
+            }
+
+            item {
                 SettingsGroup("Activity") {
                     var back by remember { mutableIntStateOf(0) }
                     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { back++ }

@@ -21,6 +21,7 @@ import io.github.idea90.cordial.data.Channel
 import io.github.idea90.cordial.data.DiscordClient
 import io.github.idea90.cordial.data.Message
 import io.github.idea90.cordial.data.User
+import io.github.idea90.cordial.ui.CallActivity
 import io.github.idea90.cordial.ui.MainActivity
 import io.github.idea90.cordial.ui.previewText
 import kotlinx.coroutines.launch
@@ -184,6 +185,55 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    /** Rings for an incoming call until [cancelCall], or until it times out. */
+    fun showCall(ch: Channel) {
+        val p = client.prefs
+        // The bar inside the app still shows it.
+        if (!p.notifications || p.status == "dnd" || !nm.areNotificationsEnabled()) return
+        callChannel = ch.id
+        postCall(ch)
+        val u = ch.recipients.firstOrNull() ?: return
+        if (!icons.containsKey(u.id)) client.scope.launch {
+            icons[u.id] = loadIcon(Cdn.avatar(u, 128))
+            if (callChannel == ch.id) postCall(ch)
+        }
+    }
+
+    fun cancelCall() {
+        callChannel?.let { nm.cancel(it, ID_CALL) }
+        callChannel = null
+    }
+
+    private var callChannel: String? = null
+
+    private fun postCall(ch: Channel) {
+        val loud = client.prefs.notifySound && !client.prefs.inQuietHours()
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val base = Intent(context, CallActivity::class.java).putExtra(EXTRA_CHANNEL, ch.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(context, ch.id.hashCode() + 4, base, flags)
+        val answer = PendingIntent.getActivity(context, ch.id.hashCode() + 5, Intent(base).setAction(CallActivity.ACTION_ANSWER), flags)
+        val caller = Person.Builder().setName(ch.title).setImportant(true)
+            .setIcon(ch.recipients.firstOrNull()?.id?.let { icons[it] }).build()
+        val n = NotificationCompat.Builder(context, if (loud) CH_CALLS else CH_QUIET)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setColor(0xFF3B82F6.toInt())
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, action(ch.id, ACTION_DECLINE, 6), answer))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setTimeoutAfter(60_000)
+            .build()
+        // Keep ringing until it's answered or cancelled, not just once.
+        if (loud) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        try {
+            nm.notify(ch.id, ID_CALL, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
     /** Forgets lines for a notification the user swiped away. */
     fun dismissed(channelId: String) { lines.remove(channelId) }
 
@@ -191,6 +241,18 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
         /** Creates the notification channels. Safe to call many times. */
         fun ensureChannels(context: Context) {
             val sys = context.getSystemService(NotificationManager::class.java) ?: return
+            sys.createNotificationChannel(
+                NotificationChannel(CH_CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Rings when someone calls you"
+                    setSound(
+                        android.provider.Settings.System.DEFAULT_RINGTONE_URI,
+                        android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                    )
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 1000, 1000)
+                }
+            )
             sys.createNotificationChannel(
                 NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Direct messages, mentions and channels you follow"
@@ -214,11 +276,14 @@ class Notifier(private val context: Context, private val client: DiscordClient) 
         const val CH_MESSAGES = "messages"
         const val CH_QUIET = "messages_quiet"
         const val CH_SERVICE = "service"
+        const val CH_CALLS = "calls"
         const val ID_MESSAGE = 1
+        const val ID_CALL = 4
         const val EXTRA_CHANNEL = "channel_id"
         const val KEY_REPLY = "reply"
         const val ACTION_REPLY = "io.github.idea90.cordial.REPLY"
         const val ACTION_READ = "io.github.idea90.cordial.READ"
         const val ACTION_DISMISS = "io.github.idea90.cordial.DISMISS"
+        const val ACTION_DECLINE = "io.github.idea90.cordial.DECLINE"
     }
 }

@@ -169,6 +169,33 @@ class DiscordClient(context: Context, val userAgent: String) {
         channelName = { id -> channel(id)?.let { if (it.isDm) it.title else it.name } },
     )
 
+    /** Set by the app to ring for an incoming call, and to stop (null). */
+    var onIncomingCall: ((Channel?) -> Unit)? = null
+
+    /** Calls in DMs and groups. */
+    val calls: io.github.idea90.cordial.voice.CallManager = io.github.idea90.cordial.voice.CallManager(
+        scope, voice, { me?.id },
+        peopleIn = { ch -> voiceIn(ch).map { it.userId } },
+        ring = { ch -> chatAction("ring them") { it.ring(ch) } },
+        stopRinging = { ch, users -> scope.launch { runCatching { rest?.stopRinging(ch, users) } } },
+        onIncoming = { id -> incomingChanged(id) },
+    )
+
+    private fun incomingChanged(id: String?) {
+        if (id == null) { onIncomingCall?.invoke(null); return }
+        // From someone new, the DM may not be known yet.
+        fetchChannel(id) { ch -> if (ch != null && calls.incoming == id) onIncomingCall?.invoke(ch) }
+    }
+
+    /** Asks whether a call is going on in a DM or group; the answer comes as CALL_CREATE. */
+    fun checkCall(channelId: String) {
+        if (channel(channelId)?.isDm == true) gateway?.sendOp(13, JSONObject().put("channel_id", channelId))
+    }
+
+    /** Keys in [voiceStates] of people in DM and group calls: one channel's, or all. */
+    private fun dmVoiceKeys(channelId: String?): List<String> =
+        voiceStates.entries.filter { it.key.startsWith(":") && (channelId == null || it.value.channelId == channelId) }.map { it.key }
+
     init {
         if (token != null) start()
         io.github.idea90.cordial.notify.NowPlaying.onChange = { nowPlayingChanged() }
@@ -267,6 +294,8 @@ class DiscordClient(context: Context, val userAgent: String) {
     }
 
     private fun clear() {
+        voice.leave()
+        calls.reset()
         me = null
         meEmail = null
         ready = false
@@ -2227,12 +2256,38 @@ class DiscordClient(context: Context, val userAgent: String) {
                 val s = Parse.guildSettings(d)
                 scope.launch { guildSettings[s.guildId ?: "@me"] = s }
             }
+            "CALL_CREATE", "CALL_UPDATE" -> {
+                val ch = d.optString("channel_id")
+                val ids = d.optJSONArray("ringing")
+                val rung = (0 until (ids?.length() ?: 0)).map { ids!!.optString(it) }.toSet()
+                // Only CALL_CREATE lists who's in it.
+                val people = if (d.has("voice_states")) d.optJSONArray("voice_states").mapObjects { v -> readVoice(v.put("channel_id", ch)) } else null
+                scope.launch {
+                    if (people != null) {
+                        dmVoiceKeys(ch).forEach { voiceStates.remove(it) }
+                        people.forEach { voiceStates[":${it.userId}"] = it }
+                    }
+                    calls.onCall(ch, rung)
+                }
+            }
+            "CALL_DELETE" -> {
+                val ch = d.optString("channel_id")
+                scope.launch {
+                    dmVoiceKeys(ch).forEach { voiceStates.remove(it) }
+                    calls.onCallEnded(ch)
+                }
+            }
             "VOICE_STATE_UPDATE" -> {
-                val gid = d.optString("guild_id")
+                val gid = d.str("guild_id").orEmpty()
                 val uid = d.optString("user_id")
                 val v = readVoice(d)
                 d.optJSONObject("member")?.optJSONObject("user")?.let { val u = Parse.user(it); scope.launch { users[u.id] = u } }
-                scope.launch { if (v == null) voiceStates.remove("$gid:$uid") else voiceStates["$gid:$uid"] = v }
+                scope.launch {
+                    val here = voice.status?.channelId
+                    val before = voiceStates["$gid:$uid"]?.channelId
+                    if (v == null) voiceStates.remove("$gid:$uid") else voiceStates["$gid:$uid"] = v
+                    if (here != null && uid != me?.id && (before == here) != (v?.channelId == here)) voice.othersChanged(joined = v?.channelId == here)
+                }
                 scope.launch { voice.onVoiceStateUpdate(d) }
             }
             "VOICE_SERVER_UPDATE" -> {
@@ -2419,6 +2474,9 @@ class DiscordClient(context: Context, val userAgent: String) {
         guildSettings.clear(); r.settings.forEach { guildSettings[it.guildId ?: "@me"] = it }
         relationships.clear(); relationships.addAll(r.relationships)
         r.voice.forEach { (k, v) -> voiceStates[k] = v }
+        // Calls from before this connection: ask again below for the ones that matter.
+        calls.reset()
+        dmVoiceKeys(null).forEach { voiceStates.remove(it) }
         joinedThreads.clear(); r.joinedThreads.forEach { joinedThreads[it] = true }
         rulesPending.clear(); r.rulesPending.forEach { rulesPending[it] = true }
         presence[r.me.id] = prefs.status
@@ -2445,6 +2503,7 @@ class DiscordClient(context: Context, val userAgent: String) {
         ready = true
         io.github.idea90.cordial.CrashLog.mark("signed in, ${guilds.size} servers, ${dms.size} DMs")
         openChannelId?.let { if (messageLists[it]?.isNotEmpty() == true && hasNewer[it] != true) refreshLatest(it) }
+        listOfNotNull(openChannelId, voice.status?.channelId).distinct().forEach { checkCall(it) }
     }
 
     private fun saveAccount() {

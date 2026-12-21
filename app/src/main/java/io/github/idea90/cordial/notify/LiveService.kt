@@ -114,6 +114,7 @@ class ActionReceiver : BroadcastReceiver() {
                 }
             }
             Notifier.ACTION_DISMISS -> app.notifier.dismissed(channelId)
+            Notifier.ACTION_DECLINE -> c.calls.decline(channelId)
         }
     }
 

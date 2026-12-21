@@ -210,6 +210,10 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
     var reactPicker by remember { mutableStateOf<Message?>(null) }
     var superPicker by remember { mutableStateOf<Message?>(null) }
     var channelMenu by remember { mutableStateOf(false) }
+    var confirmCall by remember(channelId) { mutableStateOf(false) }
+    val startCall = rememberCallStarter(c)
+    // A call may already be going on here.
+    LaunchedEffect(channelId, c.ready) { if (c.ready) c.checkCall(channelId) }
     var flashId by remember { mutableStateOf<String?>(null) }
     val recorder = remember { VoiceRecorder(context.applicationContext) }
     var recording by remember { mutableStateOf(false) }
@@ -498,6 +502,15 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                                 c.voice.screenOpen = true
                             }) { Icon(Icons2.Volume, contentDescription = "Join voice", tint = MaterialTheme.colorScheme.primary) }
                         }
+                        if (channel?.isDm == true) {
+                            val going = c.voiceIn(channel.id).isNotEmpty()
+                            IconButton(onClick = {
+                                // Joining a call that's going on rings nobody; starting one does, so ask first.
+                                if (going) { startCall(channel.id); c.voice.screenOpen = true } else confirmCall = true
+                            }) {
+                                Icon(Icons2.Call, contentDescription = if (going) "Join call" else "Call", tint = if (going) TalkGreen else androidx.compose.material3.LocalContentColor.current)
+                            }
+                        }
                         IconButton(onClick = { nav.push("search/" + (channel?.guildId ?: "@me:$channelId")) }) {
                             Icon(Icons.Filled.Search, contentDescription = "Search")
                         }
@@ -699,6 +712,15 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         PickerSheet(c, channel?.guildId, reactOnly = true, onEmoji = { e -> superPicker = null; c.toggleReaction(m, e.reactionKey, burst = true) }, onClose = { superPicker = null })
     }
     if (channelMenu && channel != null) ChannelMenuSheet(c, channel) { channelMenu = false }
+    if (confirmCall && channel != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmCall = false },
+        title = { Text("Call ${channel.title}?") },
+        text = { Text(if (channel.recipients.size > 1) "Everyone in the group will be rung." else "Their devices will ring. Your mic will be on.") },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { confirmCall = false; startCall(channel.id); c.voice.screenOpen = true }) { Text("Call") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmCall = false }) { Text("Cancel") } },
+    )
 
     actionsFor?.let { m ->
         val mine = m.author.id == c.me?.id

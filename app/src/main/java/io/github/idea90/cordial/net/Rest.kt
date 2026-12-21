@@ -210,6 +210,15 @@ class Rest(private val token: String, private val userAgent: String) {
         call { request("/channels/$channelId/typing").post(ByteArray(0).toRequestBody(null)).build() }
     }
 
+    /** Rings everyone in a DM or group. A call must already be going on there. */
+    suspend fun ring(channelId: String) {
+        call { request("/channels/$channelId/call/ring").post(jsonBody(JSONObject().put("recipients", JSONObject.NULL))).build() }
+    }
+
+    suspend fun stopRinging(channelId: String, users: List<String>) {
+        call { request("/channels/$channelId/call/stop-ringing").post(jsonBody(JSONObject().put("recipients", JSONArray(users)))).build() }
+    }
+
     /** Marks a channel as read up to [messageId], like opening it in Discord does. */
     suspend fun ack(channelId: String, messageId: String) {
         call {

@@ -1,11 +1,14 @@
 package io.github.idea90.cordial.voice
 
 import android.content.Context
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -69,6 +72,22 @@ class VoiceManager(
     var selfTalking by mutableStateOf(false)
         private set
 
+    val settings = VoiceSettings(appContext)
+
+    /** Push to talk: whether you're holding the button. */
+    @Volatile var holdingTalk = false
+
+    /** When you got into this call ([SystemClock.elapsedRealtime]), for the timer. */
+    var connectedAt by mutableStateOf<Long?>(null)
+        private set
+
+    private fun sound(s: CallSounds.Sound) { if (settings.sounds) CallSounds.play(s) }
+
+    /** Someone else came into ([joined]) or left the call you're in. */
+    fun othersChanged(joined: Boolean) {
+        if (status?.phase == Phase.CONNECTED && !deafened) sound(if (joined) CallSounds.Sound.JOIN else CallSounds.Sound.LEAVE)
+    }
+
     private val volumePrefs = appContext.getSharedPreferences("voice_volumes", Context.MODE_PRIVATE)
 
     /** How loud you've set someone, 0f (silent) to 2f (double); 1f unless changed. */
@@ -86,12 +105,20 @@ class VoiceManager(
         if (now != speaking) speaking = now
     }
 
-    /** Joins a voice channel ([guildId] null for a DM or group call). Leaves any other first. */
-    fun join(guildId: String?, channelId: String) {
+    /**
+     * Joins a voice channel ([guildId] null for a DM or group call). Leaves any other first. You
+     * join muted unless [openMic], which needs the microphone permission.
+     */
+    fun join(guildId: String?, channelId: String, openMic: Boolean = false) {
         if (status?.channelId == channelId && status?.phase != Phase.FAILED) return
         closeConnection()
         sessionId = null
         server = null
+        selfMute = !openMic
+        muted = selfMute
+        selfDeaf = false
+        deafened = false
+        connectedAt = null
         status = Status(guildId, channelId, Phase.JOINING)
         // Call mode before any playback starts, so sound and echo cancellation are set up right.
         routeAudio(true)
@@ -120,6 +147,7 @@ class VoiceManager(
         selfDeaf = on
         deafened = on
         conn?.audio?.deafened = on
+        sound(if (on) CallSounds.Sound.MUTE else CallSounds.Sound.UNMUTE)
         applyMic()
         sendState()
     }
@@ -131,6 +159,7 @@ class VoiceManager(
         // A fresh try: forget an earlier "couldn't open the microphone".
         status?.let { if (it.phase == Phase.CONNECTED && it.error != null) status = it.copy(error = null) }
         if (!on && selfDeaf) { selfDeaf = false; deafened = false; conn?.audio?.deafened = false }
+        sound(if (on) CallSounds.Sound.MUTE else CallSounds.Sound.UNMUTE)
         applyMic()
         sendState()
     }
@@ -166,11 +195,13 @@ class VoiceManager(
         /** What the call screen was last told. */
         private var shown = false
         private val out = ByteArray(1500)
-        val input = AudioIn(::frame)
+        val input: AudioIn = AudioIn(::frame)
 
         /** Each 20 ms of mic audio, on the capture thread: encode and send while you're talking. */
-        private fun frame(pcm: ShortArray, speaking: Boolean) = synchronized(this) {
+        private fun frame(pcm: ShortArray, loud: Boolean) = synchronized(this) {
             if (!active) return@synchronized
+            input.threshold = settings.threshold
+            val speaking = if (settings.pushToTalk) holdingTalk else loud
             if (speaking != shown) {
                 shown = speaking
                 main.post { if (mic === this) selfTalking = speaking }
@@ -229,8 +260,45 @@ class VoiceManager(
 
     // ---- Where the sound goes ----
 
+    enum class Output(val label: String) { SPEAKER("Speaker"), EARPIECE("Phone"), HEADSET("Headset") }
+
+    /** Where sound can go right now, and where it goes. */
+    var outputs by mutableStateOf<List<Output>>(emptyList())
+        private set
+    var output by mutableStateOf(Output.SPEAKER)
+        private set
+
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private var routed = false
+    /** What you picked in this call; null follows the headset, else the loudspeaker. */
+    private var chosen: Output? = null
+
+    /** Turns the screen off while the phone is at your ear, so your cheek can't press anything. */
+    private val nearEar: PowerManager.WakeLock? = context.getSystemService(PowerManager::class.java)?.let { pm ->
+        if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
+            pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "librecord:call").apply { setReferenceCounted(false) }
+        else null
+    }
+
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            // A headset you just connected takes over, like in any phone app.
+            if (Output.HEADSET !in outputs && added.any { it.isSink && it.type in HEADSETS }) chosen = null
+            refreshRoute()
+        }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refreshRoute()
+        private fun refreshRoute() {
+            applyRoute()
+            // Bluetooth is listed for calls a moment after it connects.
+            main.postDelayed({ applyRoute() }, 800)
+        }
+    }
+
+    /** Sends the call's sound somewhere else, until the call ends or a headset is connected. */
+    fun chooseOutput(o: Output) {
+        chosen = o
+        applyRoute()
+    }
 
     /**
      * Puts the phone in call mode, so the mic's echo cancellation works and the volume keys set the
@@ -242,20 +310,47 @@ class VoiceManager(
         routed = on
         runCatching {
             if (on) {
+                chosen = null
                 am.mode = AudioManager.MODE_IN_COMMUNICATION
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val devices = am.availableCommunicationDevices
-                    val pick = devices.firstOrNull { it.type in HEADSETS } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    pick?.let { am.setCommunicationDevice(it) }
-                } else {
-                    @Suppress("DEPRECATION")
-                    am.isSpeakerphoneOn = !am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADSETS }
-                }
+                applyRoute()
+                am.registerAudioDeviceCallback(devices, main)
             } else {
+                am.unregisterAudioDeviceCallback(devices)
+                if (nearEar?.isHeld == true) nearEar.release()
                 if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
-                else @Suppress("DEPRECATION") { am.isSpeakerphoneOn = false }
+                else @Suppress("DEPRECATION") { am.isSpeakerphoneOn = false; am.stopBluetoothSco() }
                 am.mode = AudioManager.MODE_NORMAL
             }
+        }
+    }
+
+    private fun kindOf(d: AudioDeviceInfo): Output? = when (d.type) {
+        in HEADSETS -> Output.HEADSET
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Output.SPEAKER
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Output.EARPIECE
+        else -> null
+    }
+
+    private fun applyRoute() {
+        val am = audioManager ?: return
+        if (!routed) return
+        runCatching {
+            val all = if (Build.VERSION.SDK_INT >= 31) am.availableCommunicationDevices else am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            val have = all.mapNotNull { kindOf(it) }.toSet()
+            outputs = Output.entries.filter { it in have }
+            val to = chosen?.takeIf { it in have } ?: Output.HEADSET.takeIf { it in have } ?: Output.SPEAKER
+            val device = all.firstOrNull { kindOf(it) == to }
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (device != null && am.communicationDevice?.id != device.id) am.setCommunicationDevice(device)
+            } else {
+                @Suppress("DEPRECATION")
+                if (to == Output.HEADSET && device?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) am.startBluetoothSco() else am.stopBluetoothSco()
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = to == Output.SPEAKER
+            }
+            output = to
+            if (to == Output.EARPIECE) nearEar?.acquire(6 * 60 * 60 * 1000L)
+            else if (nearEar?.isHeld == true) nearEar.release()
         }
     }
 
@@ -335,6 +430,10 @@ class VoiceManager(
             is VoiceConnection.State.Connected -> {
                 status = s.copy(phase = Phase.CONNECTED, mode = st.mode, daveVersion = st.daveVersion, error = null)
                 live = conn
+                if (connectedAt == null) {
+                    connectedAt = SystemClock.elapsedRealtime()
+                    sound(CallSounds.Sound.JOIN)
+                }
                 routeAudio(true)
                 applyMic()
             }
@@ -366,6 +465,8 @@ class VoiceManager(
     /** Fully out of voice: back to normal audio and no notification. */
     private fun ended() {
         closeConnection()
+        holdingTalk = false
+        connectedAt = null
         routeAudio(false)
         VoiceService.update(appContext, null, micOn = false)
         screenOpen = false

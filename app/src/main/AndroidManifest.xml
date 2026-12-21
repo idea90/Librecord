@@ -22,6 +22,8 @@
     <!-- Scheduled messages go out on time; without it they may be a few minutes late. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Incoming calls light up the locked screen. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Which game is open, for "Playing ..."; you allow it under Usage access. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
@@ -88,6 +90,17 @@
                 <data android:mimeType="application/*" />
             </intent-filter>
         </activity>
+
+        <!-- An incoming call, then the call: the only part of Librecord shown over the lock screen. -->
+        <activity
+            android:name=".ui.CallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
 
         <service
             android:name=".notify.LiveService"

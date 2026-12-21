@@ -56,6 +56,7 @@ class CordialApp : Application(), ImageLoaderFactory {
         DiscordClient(this, userAgent).also { c ->
             c.onNotify = { m, ch -> notifier.show(m, ch) }
             c.onRead = { id -> notifier.cancel(id) }
+            c.onIncomingCall = { ch -> if (ch != null) notifier.showCall(ch) else notifier.cancelCall() }
         }
     }
 
