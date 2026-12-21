@@ -1,5 +1,7 @@
 package io.github.idea90.cordial.data
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import android.content.Context
 import android.util.Base64
 import androidx.compose.runtime.getValue
@@ -1240,14 +1242,54 @@ class DiscordClient(context: Context, val userAgent: String) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 200
     }
 
-    /** Works out [t]'s cover once: the app's own link, else iTunes, then has Discord host it. */
+    /** How many times each song's cover was tried without luck; gives up after 3. */
+    private val artTries = HashMap<String, Int>()
+
+    /**
+     * Works out [t]'s cover: the app's own link, else iTunes, else Deezer, else the picture the
+     * music app shows (uploaded to a temporary image host), then has Discord host it.
+     */
     private suspend fun findArt(t: io.github.idea90.cordial.notify.Track) {
         val appId = prefs.activityAppId
         if (appId.isBlank() || artKeys.containsKey(t.songKey)) return
         val r = rest ?: return
-        val url = t.artUrl ?: if (prefs.artLookup) itunesArt(t) ?: deezerArt(t) else null
-        val key = if (url == null) null else runCatching { r.externalAsset(appId, url) }.getOrNull()
-        artKeys[t.songKey] = key.orEmpty()
+        val tries = artTries[t.songKey] ?: 0
+        if (tries >= 3) return
+        val sources = mutableListOf<suspend () -> String?>({ t.artUrl })
+        if (prefs.artLookup) sources += listOf({ itunesArt(t) }, { deezerArt(t) }, { uploadPicture(t) })
+        var key: String? = null
+        for (src in sources) {
+            val url = src() ?: continue
+            key = runCatching { r.externalAsset(appId, url) }.getOrNull()
+            if (key != null) break
+        }
+        if (key != null) { artKeys[t.songKey] = key; artTries.remove(t.songKey) }
+        else artTries[t.songKey] = tries + 1
+    }
+
+    /** Uploads the music app's own cover picture for [t] to a 3-day image host; returns its link. */
+    private suspend fun uploadPicture(t: io.github.idea90.cordial.notify.Track): String? {
+        val (k, bmp) = io.github.idea90.cordial.notify.NowPlaying.picture ?: return null
+        if (k != t.songKey) return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val side = 512
+                val scaled = if (bmp.width > side || bmp.height > side) {
+                    val f = side.toFloat() / maxOf(bmp.width, bmp.height)
+                    android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt().coerceAtLeast(1), (bmp.height * f).toInt().coerceAtLeast(1), true)
+                } else bmp
+                val jpg = java.io.ByteArrayOutputStream().also { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+                    .addFormDataPart("reqtype", "fileupload")
+                    .addFormDataPart("time", "72h")
+                    .addFormDataPart("fileToUpload", "cover.jpg", jpg.toRequestBody("image/jpeg".toMediaType()))
+                    .build()
+                val req = okhttp3.Request.Builder().url("https://litterbox.catbox.moe/resources/internals/api.php").post(body).build()
+                okhttp3.OkHttpClient().newCall(req).execute().use { res ->
+                    res.body?.string()?.trim()?.takeIf { res.isSuccessful && it.startsWith("https://") }
+                }
+            }.getOrNull()
+        }
     }
 
     /** Fetches a small JSON answer from a public music catalog, or null. */

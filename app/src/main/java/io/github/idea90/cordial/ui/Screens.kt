@@ -793,7 +793,7 @@ fun SettingsScreen(c: DiscordClient) {
                         ) { appIdDialog = true }
                         if (p.activityAppId.isNotBlank()) NiceSwitch(
                             Icons2.Eye, "Find covers online",
-                            "When the music app doesn't give a picture, look the song up in Apple's iTunes and Deezer's catalogs. Sends the song's name to them.",
+                            "When the music app doesn't give a picture, look the song up in iTunes and Deezer, or upload the music app's own picture to a temporary image host (litterbox.catbox.moe, deleted after 3 days). Sends the song's name or cover to them.",
                             p.artLookup, SetTone.Secondary,
                         ) { p.setArtLookup(it); c.nowPlayingChanged() }
                         if (appIdDialog) TextFieldDialog(

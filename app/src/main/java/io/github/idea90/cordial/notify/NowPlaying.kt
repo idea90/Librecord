@@ -49,6 +49,9 @@ object NowPlaying {
     var track by mutableStateOf<Track?>(null)
         private set
 
+    /** The cover picture the music app shows, for the song with this key. */
+    @Volatile var picture: Pair<String, android.graphics.Bitmap>? = null
+
     /** Called after [track] changes; the client uses it to update your Discord status. */
     var onChange: (() -> Unit)? = null
 
@@ -129,7 +132,14 @@ class NowPlayingListener : NotificationListenerService() {
             c.playbackState?.state == PlaybackState.STATE_PLAYING &&
                 !c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
         }
-        NowPlaying.update(playing?.let { trackOf(it) })
+        val t = playing?.let { trackOf(it) }
+        if (t != null && NowPlaying.picture?.first != t.songKey) {
+            val m = playing.metadata
+            val bmp = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                .firstNotNullOfOrNull { k -> runCatching { m?.getBitmap(k) }.getOrNull() }
+            if (bmp != null) NowPlaying.picture = t.songKey to bmp
+        }
+        NowPlaying.update(t)
     }
 
     private fun trackOf(c: MediaController): Track? {
