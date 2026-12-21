@@ -83,6 +83,17 @@
                 android:value="Keeps a live connection to Discord so messages arrive on phones without Google Play services." />
         </service>
 
+        <!-- Reads which song is playing, for "Listening to" on your profile. Needs notification access. -->
+        <service
+            android:name=".notify.NowPlayingListener"
+            android:exported="true"
+            android:label="Librecord: share what you're listening to"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".notify.BootReceiver"
             android:exported="true">

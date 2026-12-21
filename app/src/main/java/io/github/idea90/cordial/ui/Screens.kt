@@ -748,6 +748,29 @@ fun SettingsScreen(c: DiscordClient) {
             }
 
             item {
+                SettingsGroup("Activity") {
+                    var back by remember { mutableIntStateOf(0) }
+                    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { back++ }
+                    val access = remember(back) { io.github.idea90.cordial.notify.NowPlaying.hasAccess(context) }
+                    val np = io.github.idea90.cordial.notify.NowPlaying.track
+                    NiceSwitch(
+                        Icons2.Volume, "Share what you're listening to",
+                        when {
+                            !p.shareListening -> "Show songs playing on this phone as \"Listening to\" on your profile."
+                            !access -> "Needs notification access, once. Tap to allow it."
+                            np != null -> "Now: ${np.title}" + (np.artist?.let { " by $it" } ?: "") + " (${np.app})"
+                            else -> "On. Works with any music app; nothing is playing right now."
+                        },
+                        p.shareListening && access, if (p.shareListening && !access) SetTone.Error else SetTone.Secondary,
+                    ) { on ->
+                        p.setShareListening(on)
+                        if (on && !access) io.github.idea90.cordial.notify.NowPlaying.openAccessSettings(context)
+                        c.nowPlayingChanged()
+                    }
+                }
+            }
+
+            item {
                 SettingsGroup("Notifications") {
                     NiceSwitch(Icons2.Bell, "Notifications", "A quiet connection stays open, so messages arrive without Google services.", p.notifications, SetTone.Secondary) {
                         p.setNotifications(it)

@@ -161,6 +161,7 @@ class DiscordClient(context: Context, val userAgent: String) {
 
     init {
         if (token != null) start()
+        io.github.idea90.cordial.notify.NowPlaying.onChange = { nowPlayingChanged() }
     }
 
     // ---- Sign in, accounts and sign out ----
@@ -1181,7 +1182,47 @@ class DiscordClient(context: Context, val userAgent: String) {
         if (custom.isNotBlank()) {
             activities.put(JSONObject().put("type", 4).put("name", "Custom Status").put("state", custom))
         }
+        listeningActivity()?.let { activities.put(it) }
         return JSONObject().put("status", prefs.status).put("since", 0).put("activities", activities).put("afk", false)
+    }
+
+    /** "Listening to Spotify: song by artist", from what's playing on the phone. */
+    private fun listeningActivity(): JSONObject? {
+        if (!prefs.shareListening || prefs.status == "invisible") return null
+        val t = io.github.idea90.cordial.notify.NowPlaying.track ?: return null
+        val a = JSONObject().put("type", 2).put("name", t.app).put("details", t.title)
+        t.artist?.let { a.put("state", it) }
+        t.album?.let { a.put("assets", JSONObject().put("large_text", it)) }
+        if (t.durationMs > 0) {
+            a.put("timestamps", JSONObject().put("start", t.startedAt).put("end", t.startedAt + t.durationMs))
+        } else {
+            a.put("timestamps", JSONObject().put("start", t.startedAt))
+        }
+        return a
+    }
+
+    private var listeningJob: kotlinx.coroutines.Job? = null
+    private var listeningSentAt = 0L
+    private var listeningSent: String? = null
+
+    /**
+     * Sends your status again when the song changes, is paused or is skipped through. Waits a moment
+     * for players to settle, and sends at most every 15 seconds, so Discord's limits aren't hit.
+     */
+    fun nowPlayingChanged() {
+        listeningJob?.cancel()
+        listeningJob = scope.launch {
+            delay(1500)
+            val wait = listeningSentAt + 15_000 - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            val t = io.github.idea90.cordial.notify.NowPlaying.track?.takeIf { prefs.shareListening }
+            // Skipping around within a song moves its start; ignore drifts under 10 seconds.
+            val key = t?.let { "${it.pkg}|${it.title}|${it.artist}|${it.startedAt / 10_000}" }
+            if (key == listeningSent) return@launch
+            listeningSent = key
+            listeningSentAt = System.currentTimeMillis()
+            gateway?.sendOp(3, presenceJson())
+        }
     }
 
     private var statusClearJob: kotlinx.coroutines.Job? = null

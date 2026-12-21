@@ -29,6 +29,10 @@ class Prefs(context: Context) {
     /** Plugins: themes, looks, shortcuts and tweaks from small JSON files. */
     val plugins = PluginStore(app)
 
+    /** Show what's playing on the phone as "Listening to …" on your profile. */
+    var shareListening by mutableStateOf(sp.getBoolean("share_listening", true))
+        private set
+    @JvmName("changeShareListening") fun setShareListening(v: Boolean) { shareListening = v; sp.edit().putBoolean("share_listening", v).apply() }
     var notifications by mutableStateOf(sp.getBoolean("notifications", true))
         private set
     var notifySound by mutableStateOf(sp.getBoolean("notify_sound", true))
