@@ -164,7 +164,10 @@ class DiscordClient(context: Context, val userAgent: String) {
     private val appContext: Context = context.applicationContext
 
     /** Voice channels and calls you join from this phone. */
-    val voice = io.github.idea90.cordial.voice.VoiceManager({ op, d -> gateway?.sendOp(op, d) }, { me?.id }, userAgent)
+    val voice = io.github.idea90.cordial.voice.VoiceManager(
+        appContext, { op, d -> gateway?.sendOp(op, d) }, { me?.id }, userAgent,
+        channelName = { id -> channel(id)?.let { if (it.isDm) it.title else it.name } },
+    )
 
     init {
         if (token != null) start()

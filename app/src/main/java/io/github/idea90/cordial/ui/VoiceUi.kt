@@ -63,6 +63,21 @@ fun VoiceBar(c: DiscordClient, modifier: Modifier = Modifier) {
                 Text(line, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (s.phase == VoiceManager.Phase.CONNECTED) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val askMic = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                ) { granted -> if (granted) c.voice.toggleMute(false) else c.notice = "Librecord needs the microphone to let you talk." }
+                TextButton(onClick = {
+                    when {
+                        !c.voice.muted && !c.voice.deafened -> c.voice.toggleMute(true)
+                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED -> c.voice.toggleMute(false)
+                        else -> askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
+                }) {
+                    // Deafened means muted too, whatever the mic setting.
+                    Text(if (c.voice.muted || c.voice.deafened) "Unmute" else "Mute")
+                }
                 TextButton(onClick = { c.voice.toggleDeafen(!c.voice.deafened) }) {
                     Text(if (c.voice.deafened) "Undeafen" else "Deafen")
                 }

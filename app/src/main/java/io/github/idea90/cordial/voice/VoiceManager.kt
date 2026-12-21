@@ -1,5 +1,9 @@
 package io.github.idea90.cordial.voice
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -13,9 +17,12 @@ import org.json.JSONObject
  * [VoiceConnection] to that server.
  */
 class VoiceManager(
+    context: Context,
     private val sendGatewayOp: (op: Int, d: JSONObject) -> Unit,
     private val myId: () -> String?,
     private val userAgent: String,
+    /** A channel's name for the "In voice" notification. */
+    private val channelName: (String) -> String? = { null },
 ) {
     enum class Phase { JOINING, CONNECTING, CONNECTED, FAILED }
 
@@ -40,11 +47,12 @@ class VoiceManager(
     var status by mutableStateOf<Status?>(null)
         private set
 
+    private val appContext: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var sessionId: String? = null
     private var server: Pair<String, String>? = null // endpoint, token
     private var conn: VoiceConnection? = null
-    /** Muted until the microphone works (stage 5), so nobody waits on silence. */
+    /** You join muted: the mic opens only when you choose to talk. */
     private var selfMute = true
     private var selfDeaf = false
 
@@ -55,6 +63,9 @@ class VoiceManager(
         sessionId = null
         server = null
         status = Status(guildId, channelId, Phase.JOINING)
+        // Call mode before any playback starts, so sound and echo cancellation are set up right.
+        routeAudio(true)
+        VoiceService.update(appContext, where(status!!), micOn = false)
         sendGatewayOp(4, stateOp(guildId, channelId))
         // Discord answers within a second or two; give up if it doesn't.
         val target = channelId
@@ -70,19 +81,143 @@ class VoiceManager(
     var deafened by mutableStateOf(false)
         private set
 
+    /** Whether your microphone is off. You join muted; unmuting needs the microphone permission. */
+    var muted by mutableStateOf(true)
+        private set
+
+    /** Deafening also mutes you, like Discord; undeafening puts your mic back how it was. */
     fun toggleDeafen(on: Boolean) {
         selfDeaf = on
         deafened = on
         conn?.audio?.deafened = on
+        applyMic()
+        sendState()
+    }
+
+    /** Turns your microphone on or off. Check the RECORD_AUDIO permission before unmuting. */
+    fun toggleMute(on: Boolean) {
+        selfMute = on
+        muted = on
+        if (!on && selfDeaf) { selfDeaf = false; deafened = false; conn?.audio?.deafened = false }
+        applyMic()
+        sendState()
+    }
+
+    private fun sendState() {
         val s = status ?: return
         if (s.phase != Phase.FAILED) sendGatewayOp(4, stateOp(s.guildId, s.channelId))
     }
 
     fun leave() {
         val s = status ?: return
-        closeConnection()
+        ended()
         status = null
         sendGatewayOp(4, stateOp(s.guildId, null))
+    }
+
+    // ---- Your microphone ----
+
+    /** The connection your voice goes to, once it's fully connected. */
+    @Volatile private var live: VoiceConnection? = null
+    private var mic: MicSession? = null
+    /** Ends mic sessions one after another, off the main thread (it sends over the network). */
+    private val micEnder = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "voice-mic-end").apply { isDaemon = true } }
+
+    /**
+     * One stretch of the mic being open: its own recorder, encoder and "talking" state, so a frame
+     * captured just as you mute can never send anything or leak an encoder.
+     */
+    private inner class MicSession(private val to: VoiceConnection) {
+        private var active = true
+        private var encoder = 0L
+        private var talking = false
+        private val out = ByteArray(1500)
+        val input = AudioIn(::frame)
+
+        /** Each 20 ms of mic audio, on the capture thread: encode and send while you're talking. */
+        private fun frame(pcm: ShortArray, speaking: Boolean) = synchronized(this) {
+            if (!active) return@synchronized
+            if (speaking) {
+                if (encoder == 0L) encoder = runCatching { Opus.encoderNew(BITRATE) }.getOrDefault(0L)
+                if (encoder == 0L) return@synchronized
+                val n = runCatching { Opus.encode(encoder, pcm, out) }.getOrDefault(-1)
+                if (n > 0) {
+                    to.sendOpus(out.copyOf(n))
+                    talking = true
+                }
+            } else if (talking) {
+                to.stopTalking()
+                talking = false
+            }
+        }
+
+        /** Closes the mic now; the last "stopped talking" goes out and the encoder is freed after. */
+        fun end() {
+            input.close()
+            micEnder.execute {
+                synchronized(this) {
+                    active = false
+                    if (talking) runCatching { to.stopTalking() }
+                    talking = false
+                    if (encoder != 0L) { runCatching { Opus.encoderFree(encoder) }; encoder = 0L }
+                }
+            }
+        }
+    }
+
+    /** Opens the mic while you're connected, unmuted and not deafened; closes it otherwise. */
+    private fun applyMic() {
+        val c = live
+        val want = !selfMute && !selfDeaf && c != null
+        if (want && mic == null) {
+            val m = MicSession(c!!)
+            if (m.input.start()) {
+                mic = m
+            } else {
+                m.end()
+                // No permission, or the mic is busy: stay muted and say so.
+                selfMute = true
+                muted = true
+                status = status?.copy(error = "Couldn't open the microphone.")
+                sendState()
+            }
+        } else if (!want && mic != null) {
+            mic?.end()
+            mic = null
+        }
+        VoiceService.update(appContext, status?.let { s -> where(s) }, micOn = mic != null)
+    }
+
+    // ---- Where the sound goes ----
+
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var routed = false
+
+    /**
+     * Puts the phone in call mode, so the mic's echo cancellation works and the volume keys set the
+     * call volume. Sound goes to a headset when one is connected, else to the loudspeaker.
+     */
+    private fun routeAudio(on: Boolean) {
+        val am = audioManager ?: return
+        if (on == routed) return
+        routed = on
+        runCatching {
+            if (on) {
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val devices = am.availableCommunicationDevices
+                    val pick = devices.firstOrNull { it.type in HEADSETS } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    pick?.let { am.setCommunicationDevice(it) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = !am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADSETS }
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
+                else @Suppress("DEPRECATION") { am.isSpeakerphoneOn = false }
+                am.mode = AudioManager.MODE_NORMAL
+            }
+        }
     }
 
     private fun stateOp(guildId: String?, channelId: String?) = JSONObject()
@@ -99,7 +234,7 @@ class VoiceManager(
         val ch = d.optString("channel_id").takeIf { d.has("channel_id") && !d.isNull("channel_id") }
         when {
             // Disconnected by someone else, or from another device.
-            ch == null -> if (s.phase != Phase.JOINING) { closeConnection(); status = null }
+            ch == null -> if (s.phase != Phase.JOINING) { ended(); status = null }
             // Moved to another channel: the server sends a new voice server too.
             ch != s.channelId -> {
                 closeConnection()
@@ -143,7 +278,7 @@ class VoiceManager(
             onDave = { _, _, _ -> main.post { if (conn === self) refreshE2ee() } },
         )
         // Fresh playback per connection; it is closed with it.
-        c.audio = AudioOut().also { a -> a.deafened = selfDeaf; a.start() }
+        c.audio = AudioOut(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).also { a -> a.deafened = selfDeaf; a.start() }
         self = c
         conn = c
         c.connect()
@@ -151,13 +286,17 @@ class VoiceManager(
 
     private fun onConnState(st: VoiceConnection.State) {
         val s = status ?: return
-        status = when (st) {
-            is VoiceConnection.State.Connecting -> s.copy(phase = Phase.CONNECTING)
-            is VoiceConnection.State.Connected -> s.copy(phase = Phase.CONNECTED, mode = st.mode, daveVersion = st.daveVersion, error = null)
+        when (st) {
+            is VoiceConnection.State.Connecting -> status = s.copy(phase = Phase.CONNECTING)
+            is VoiceConnection.State.Connected -> {
+                status = s.copy(phase = Phase.CONNECTED, mode = st.mode, daveVersion = st.daveVersion, error = null)
+                live = conn
+                routeAudio(true)
+                applyMic()
+            }
             is VoiceConnection.State.Closed -> {
-                conn?.let { c -> c.close(); runCatching { c.audio?.close() } }
-                conn = null
-                s.copy(phase = Phase.FAILED, error = st.reason)
+                closeConnection()
+                status = s.copy(phase = Phase.FAILED, error = st.reason)
             }
         }
     }
@@ -169,8 +308,30 @@ class VoiceManager(
         status = s.copy(encrypted = e.active, groupSize = e.memberCount, privacyCode = e.privacyCode, others = conn?.connected?.size ?: 0)
     }
 
+    /** Closes the voice server connection (when leaving, failing, or moving servers). Call mode stays. */
     private fun closeConnection() {
+        mic?.end()
+        mic = null
+        live = null
         conn?.let { c -> c.close(); runCatching { c.audio?.close() } }
         conn = null
+    }
+
+    /** Fully out of voice: back to normal audio and no notification. */
+    private fun ended() {
+        closeConnection()
+        routeAudio(false)
+        VoiceService.update(appContext, null, micOn = false)
+    }
+
+    private fun where(s: Status): String = channelName(s.channelId) ?: "Voice"
+
+    private companion object {
+        /** Discord's default voice bitrate. */
+        const val BITRATE = 64_000
+        val HEADSETS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+        )
     }
 }

@@ -33,7 +33,7 @@ class AudioIn(
     private val onFrame: (pcm: ShortArray, speaking: Boolean) -> Unit,
 ) : AutoCloseable {
     /** Loudness (dBFS, RMS) above which a frame counts as speech. */
-    @Volatile var threshold: Float = -50f
+    @Volatile var threshold: Float = -40f
 
     /** Loudness of the last frame, 0..1 (RMS), for a level meter. */
     @Volatile var level: Float = 0f

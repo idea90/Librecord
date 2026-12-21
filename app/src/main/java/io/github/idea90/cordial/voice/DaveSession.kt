@@ -189,7 +189,11 @@ class DaveSession(
      */
     @Synchronized
     fun encrypt(opus: ByteArray): ByteArray? {
-        if (handle == 0L || protocolVersion == 0 || downgraded || !Dave.isReady(handle) || opus.contentEquals(SILENCE)) return opus
+        if (opus.contentEquals(SILENCE)) return opus
+        // Plain only when the call really isn't end-to-end encrypted.
+        if (protocolVersion == 0 || downgraded) return opus
+        // Encrypted call but no group keys yet (or no session): drop, never leak plain audio.
+        if (handle == 0L || !Dave.isReady(handle)) return null
         return runCatching { Dave.encryptOpus(handle, opus) }.getOrNull()
     }
 

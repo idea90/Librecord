@@ -225,14 +225,7 @@ class VoiceConnection(
      */
     fun sendOpus(opus: ByteArray) {
         if (closed) return
-        synchronized(sendLock) {
-            if (!speakingSent) {
-                // Discord drops audio from an SSRC that hasn't announced itself with op 5.
-                send(5, JSONObject().put("speaking", 1).put("delay", 0).put("ssrc", ssrc))
-                speakingSent = true
-            }
-            packet(opus)
-        }
+        synchronized(sendLock) { packet(opus) }
     }
 
     /**
@@ -244,7 +237,7 @@ class VoiceConnection(
         synchronized(sendLock) {
             if (!speakingSent) return
             repeat(5) { packet(DaveSession.SILENCE) }
-            send(5, JSONObject().put("speaking", 0).put("delay", 0).put("ssrc", ssrc))
+            send(5, JSONObject().put("speaking", 0).put("delay", 0).put("ssrc", ssrc.toLong() and 0xFFFFFFFFL))
             speakingSent = false
         }
     }
@@ -270,6 +263,12 @@ class VoiceConnection(
         val header = ByteBuffer.allocate(12).put(0x80.toByte()).put(0x78.toByte())
             .putShort(outSeq.toShort()).putInt(outTimestamp).putInt(ssrc).array()
         val bytes = runCatching { Transport.encryptRtp(sendCipher, header, payload, outNonce) }.getOrNull() ?: return
+        if (!speakingSent) {
+            // Discord drops audio from an SSRC that hasn't announced itself with op 5. Only sent
+            // once there's really a packet going out, so you never show as talking in silence.
+            send(5, JSONObject().put("speaking", 1).put("delay", 0).put("ssrc", ssrc.toLong() and 0xFFFFFFFFL))
+            speakingSent = true
+        }
         outNonce++
         outSeq = (outSeq + 1) and 0xFFFF
         outTimestamp += OpusDecoder.FRAME_SAMPLES
@@ -328,7 +327,8 @@ class VoiceConnection(
 
     /** Ready: open UDP, find our public address, then pick the encryption mode. */
     private fun onReady(d: JSONObject) {
-        ssrc = d.optInt("ssrc")
+        // Unsigned 32-bit: read as a long, kept as the same 32 bits.
+        ssrc = d.optLong("ssrc").toInt()
         val ip = d.optString("ip")
         val port = d.optInt("port")
         val modes = d.optJSONArray("modes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
