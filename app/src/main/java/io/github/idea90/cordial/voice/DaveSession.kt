@@ -197,6 +197,14 @@ class DaveSession(
         return runCatching { Dave.encryptOpus(handle, opus) }.getOrNull()
     }
 
+    /** Encrypts a video frame for sending, by the same rules as [encrypt]. */
+    @Synchronized
+    fun encryptVideo(frame: ByteArray): ByteArray? {
+        if (protocolVersion == 0 || downgraded) return frame
+        if (handle == 0L || !Dave.isReady(handle)) return null
+        return runCatching { Dave.encryptH264(handle, frame) }.getOrNull()
+    }
+
     /** Decrypts a frame from [sender]. Null means drop it (keys not ready, or it failed). */
     @Synchronized
     fun decrypt(sender: Long, frame: ByteArray): ByteArray? {

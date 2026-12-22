@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -35,7 +36,7 @@ class VoiceConnection(
     private val endpoint: String,
     /** The guild id, or the channel id for DM calls. */
     private val serverId: String,
-    /** The voice channel (or DM) id; the encryption group is tied to it. */
+    /** What the encryption group is tied to: the voice channel (or DM) id, or a screen share's own id. */
     private val channelId: String,
     private val userId: String,
     private val sessionId: String,
@@ -46,6 +47,10 @@ class VoiceConnection(
     private val onDave: (op: Int, json: JSONObject?, binary: ByteArray?) -> Unit = { _, _, _ -> },
     /** Someone's audio SSRC, from Speaking (op 5). */
     private val onSpeaking: (userId: String, ssrc: Int, speaking: Int) -> Unit = { _, _, _ -> },
+    /** True for a screen share's connection, which sends video. */
+    private val screen: Boolean = false,
+    /** Someone watching needs a complete picture. Runs on any thread. */
+    private val onKeyframe: () -> Unit = {},
 ) {
     sealed interface State {
         data object Connecting : State
@@ -182,10 +187,13 @@ class VoiceConnection(
                 if (closed || s.isClosed) break else continue
             }
             val n = p.length
-            // RTP version 2 only; payload types 72–76 are RTCP reports, which we don't need.
+            // RTCP reports: only a screen share acts on them.
+            if (n >= 8 && (buf[1].toInt() and 0xFF) in 200..207) {
+                if (screen) runCatching { Transport.decryptRtcp(h, buf, n)?.let { onReport(it) } }
+                continue
+            }
+            // RTP version 2 only.
             if (n < 13 || (buf[0].toInt() and 0xC0) != 0x80) continue
-            val pt = buf[1].toInt() and 0x7F
-            if (pt in 72..76) continue
             val ssrc = ((buf[8].toInt() and 0xFF) shl 24) or ((buf[9].toInt() and 0xFF) shl 16) or
                 ((buf[10].toInt() and 0xFF) shl 8) or (buf[11].toInt() and 0xFF)
             val user = speakers[ssrc]
@@ -266,7 +274,7 @@ class VoiceConnection(
         if (!speakingSent) {
             // Discord drops audio from an SSRC that hasn't announced itself with op 5. Only sent
             // once there's really a packet going out, so you never show as talking in silence.
-            send(5, JSONObject().put("speaking", 1).put("delay", 0).put("ssrc", ssrc.toLong() and 0xFFFFFFFFL))
+            send(5, JSONObject().put("speaking", if (screen) SOUNDSHARE else 1).put("delay", 0).put("ssrc", ssrc.toLong() and 0xFFFFFFFFL))
             speakingSent = true
         }
         outNonce++
@@ -277,6 +285,142 @@ class VoiceConnection(
             sendBuf.socketAddress = target
             s.send(sendBuf)
         }
+    }
+
+    // ---- Sending your screen ----
+
+    private var videoSsrc = 0
+    private var rtxSsrc = 0
+    private var videoSeq = kotlin.random.Random.nextInt(0x10000)
+    private var rtxSeq = kotlin.random.Random.nextInt(0x10000)
+    private var videoPackets = 0
+    private var videoBytes = 0
+    private var lastReport = 0L
+    /** Set while frames are being dropped: the next one sent has to be a complete picture. */
+    private var needKey = true
+
+    private class Sent(val seq: Int, val timestamp: Int, val last: Boolean, val payload: ByteArray)
+    /** The last packets sent, so lost ones can be sent again. */
+    private val sent = arrayOfNulls<Sent>(1024)
+
+    /** Tells Discord what the screen video is like. Needed before any of it is sent. */
+    fun announceVideo(width: Int, height: Int, fps: Int, bitrate: Int) {
+        val u = { i: Int -> i.toLong() and 0xFFFFFFFFL }
+        send(
+            12, JSONObject().put("audio_ssrc", u(ssrc)).put("video_ssrc", u(videoSsrc)).put("rtx_ssrc", u(rtxSsrc)).put(
+                "streams", JSONArray().put(
+                    JSONObject().put("type", "video").put("rid", "100").put("ssrc", u(videoSsrc)).put("rtx_ssrc", u(rtxSsrc))
+                        .put("active", true).put("quality", 100).put("max_bitrate", bitrate).put("max_framerate", fps)
+                        .put("max_resolution", JSONObject().put("type", "fixed").put("width", width).put("height", height)),
+                ),
+            ),
+        )
+        // Discord wants to hear about the audio side too, even with no sound going out.
+        send(5, JSONObject().put("speaking", SOUNDSHARE).put("delay", 0).put("ssrc", u(ssrc)))
+    }
+
+    /** Sends one encoded H.264 frame. Call from one thread; it spreads big frames out a little. */
+    fun sendVideo(frame: ByteArray, key: Boolean, timeUs: Long) {
+        if (closed || videoSsrc == 0) return
+        val e = e2ee
+        // Nobody to encrypt for yet (no one is watching): dropped, never sent plain.
+        val out = when {
+            e != null -> e.encryptVideo(frame)
+            daveVersion == 0 -> frame
+            else -> null
+        }
+        if (out == null) { needKey = true; return }
+        if (needKey && !key) { onKeyframe(); return }
+        needKey = false
+        val ts = rtpTime(timeUs)
+        val parts = H264Rtp.payloads(out)
+        parts.forEachIndexed { i, p ->
+            val s = Sent(videoSeq, ts, i == parts.lastIndex, p)
+            synchronized(sent) { sent[s.seq % sent.size] = s }
+            videoSeq = (videoSeq + 1) and 0xFFFF
+            videoPacket(s, videoSsrc, s.seq, H264_PT, p)
+            videoPackets++
+            videoBytes += p.size
+            // A burst of a hundred packets gets partly thrown away on the way.
+            if (i % 8 == 7) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000)
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastReport > 1000) { lastReport = now; senderReport() }
+    }
+
+    /** Microseconds to video's 90 kHz clock. */
+    private fun rtpTime(us: Long): Int = (us * 9 / 100).toInt()
+
+    private fun videoPacket(s: Sent, from: Int, seq: Int, type: Int, payload: ByteArray) {
+        val header = ByteBuffer.allocate(16).put(0x90.toByte()).put((type or (if (s.last) 0x80 else 0)).toByte())
+            .putShort(seq.toShort()).putInt(s.timestamp).putInt(from)
+            // One extension word follows, encrypted with the payload.
+            .putShort(0xBEDE.toShort()).putShort(1).array()
+        // Playout delay 0 to 0: show it as soon as it arrives.
+        val body = ByteArray(4 + payload.size)
+        body[0] = 0x62
+        payload.copyInto(body, 4)
+        sealAndSend(header, body)
+    }
+
+    /** Encrypts and sends one packet. Audio, video and reports share one key, so they share its counter too. */
+    private fun sealAndSend(header: ByteArray, body: ByteArray): Boolean = synchronized(sendLock) {
+        if (closed) return false // Checked under the lock, so the cipher is never reopened after close.
+        val s = udp ?: return false
+        val target = udpTarget ?: return false
+        if (sendCipher == 0L) {
+            val key = secretKey ?: return false
+            val m = Transport.modeOf(mode.orEmpty()) ?: return false
+            sendCipher = runCatching { Transport.open(m, key) }.getOrDefault(0L)
+            if (sendCipher == 0L) return false
+        }
+        val bytes = runCatching { Transport.encryptRtp(sendCipher, header, body, outNonce) }.getOrNull() ?: return false
+        outNonce++
+        runCatching { s.send(DatagramPacket(bytes, bytes.size, target)) }.isSuccess
+    }
+
+    /** Matches the video clock to real time, for viewers to keep picture and sound together. */
+    private fun senderReport() {
+        val ms = System.currentTimeMillis()
+        val head = ByteBuffer.allocate(8).put(0x80.toByte()).put(200.toByte()).putShort(6).putInt(videoSsrc).array()
+        val body = ByteBuffer.allocate(20).putInt((ms / 1000 + 2_208_988_800L).toInt()).putInt((ms % 1000 * 4_294_967_296L / 1000).toInt())
+            .putInt(rtpTime(System.nanoTime() / 1000)).putInt(videoPackets).putInt(videoBytes).array()
+        sealAndSend(head, body)
+    }
+
+    /** Viewers' feedback: packets they missed, and requests for a complete picture. */
+    private fun onReport(p: ByteArray) {
+        val b = ByteBuffer.wrap(p)
+        var at = 0
+        while (at + 4 <= p.size) {
+            val fmt = p[at].toInt() and 0x1F
+            val type = p[at + 1].toInt() and 0xFF
+            val end = at + 4 + (b.getShort(at + 2).toInt() and 0xFFFF) * 4
+            if (end > p.size) return
+            if (type == 206 && (fmt == 1 || fmt == 4)) onKeyframe()
+            if (type == 205 && fmt == 1) {
+                var i = at + 12
+                while (i + 4 <= end) {
+                    val first = b.getShort(i).toInt() and 0xFFFF
+                    val more = b.getShort(i + 2).toInt() and 0xFFFF
+                    resend(first)
+                    for (n in 0 until 16) if (more and (1 shl n) != 0) resend((first + n + 1) and 0xFFFF)
+                    i += 4
+                }
+            }
+            at = end
+        }
+    }
+
+    /** Sends a lost packet again, on the repair stream. */
+    private fun resend(seq: Int) {
+        val s = synchronized(sent) { sent[seq % sent.size] }?.takeIf { it.seq == seq } ?: return
+        val body = ByteArray(2 + s.payload.size)
+        body[0] = (seq shr 8).toByte()
+        body[1] = seq.toByte()
+        s.payload.copyInto(body, 2)
+        videoPacket(s, rtxSsrc, rtxSeq, RTX_PT, body)
+        rtxSeq = (rtxSeq + 1) and 0xFFFF
     }
 
     /** Doesn't block: the receive thread notices and finishes on its own. */
@@ -312,8 +456,18 @@ class VoiceConnection(
     private fun identify() = send(
         0,
         JSONObject().put("server_id", serverId).put("user_id", userId).put("session_id", sessionId)
-            .put("token", token).put("max_dave_protocol_version", if (Dave.available) Dave.MAX_PROTOCOL else 0),
+            .put("token", token).put("max_dave_protocol_version", if (Dave.available) Dave.MAX_PROTOCOL else 0)
+            .apply {
+                if (screen) put("video", true).put("streams", JSONArray().put(JSONObject().put("type", "screen").put("rid", "100").put("quality", 100)))
+            },
     )
+
+    private fun codecs() = JSONArray()
+        .put(JSONObject().put("name", "opus").put("type", "audio").put("priority", 1000).put("payload_type", 120))
+        .put(
+            JSONObject().put("name", "H264").put("type", "video").put("priority", 1000).put("payload_type", H264_PT)
+                .put("rtx_payload_type", RTX_PT).put("encode", true).put("decode", true),
+        )
 
     private fun startHeartbeat(intervalMs: Long) {
         heartbeat?.cancel()
@@ -329,6 +483,10 @@ class VoiceConnection(
     private fun onReady(d: JSONObject) {
         // Unsigned 32-bit: read as a long, kept as the same 32 bits.
         ssrc = d.optLong("ssrc").toInt()
+        if (screen) d.optJSONArray("streams")?.optJSONObject(0)?.let {
+            videoSsrc = it.optLong("ssrc").toInt()
+            rtxSsrc = if (it.has("rtx_ssrc")) it.optLong("rtx_ssrc").toInt() else videoSsrc + 1
+        }
         val ip = d.optString("ip")
         val port = d.optInt("port")
         val modes = d.optJSONArray("modes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
@@ -342,7 +500,7 @@ class VoiceConnection(
                 // AES-GCM is preferred when the server offers it; XChaCha20 is always there.
                 val pick = listOf("aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize").firstOrNull { it in modes }
                     ?: return@launch fail(4016, "No encryption mode we support: $modes")
-                send(1, JSONObject().put("protocol", "udp").put("data", JSONObject().put("address", myIp).put("port", myPort).put("mode", pick)))
+                send(1, JSONObject().put("protocol", "udp").put("data", JSONObject().put("address", myIp).put("port", myPort).put("mode", pick)).apply { if (screen) put("codecs", codecs()) })
             } catch (e: Exception) {
                 fail(-1, "Couldn't reach the voice server over UDP: ${e.message}")
             }
@@ -415,7 +573,9 @@ class VoiceConnection(
                     val a = it.optInt("audio_ssrc")
                     if (u != null && a != 0) speakers[a] = u
                 }
-                6, 9, 15, 18, 20 -> Unit
+                // Which quality is wanted: someone started watching, or changed their view.
+                15 -> if (screen) onKeyframe()
+                6, 9, 18, 20 -> Unit
                 in 21..31 -> dave(op, d, null)
                 else -> Log.d(TAG, "voice op $op")
             }
@@ -441,6 +601,11 @@ class VoiceConnection(
 
     companion object {
         private const val TAG = "Voice"
+        /** RTP payload types we offer for H.264 and its repair stream. */
+        private const val H264_PT = 103
+        private const val RTX_PT = 104
+        /** Speaking flag for a screen share's sound. */
+        private const val SOUNDSHARE = 2
 
         fun describe(code: Int, reason: String): String = when (code) {
             4004 -> "Voice login was refused."

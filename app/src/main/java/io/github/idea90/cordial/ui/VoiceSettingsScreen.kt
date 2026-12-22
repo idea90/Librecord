@@ -57,6 +57,7 @@ fun VoiceSettingsScreen(c: DiscordClient) {
                     Icons2.Volume, "Call sounds", "When someone joins or leaves, and when you mute or unmute.",
                     s.sounds, SetTone.Secondary,
                 ) { s.setSounds(it) }
+                NiceSwitch(Icons2.Sounds, "Hear the soundboard", "Sounds people play in the call. Yours too.", s.soundboard, SetTone.Secondary) { s.setSoundboard(it) }
             }
         }
     }

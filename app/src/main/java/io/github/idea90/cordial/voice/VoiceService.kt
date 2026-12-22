@@ -31,6 +31,12 @@ class VoiceService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        val share = (application as CordialApp).client.voice.share
+        if (intent?.action == ACTION_STOP_SHARE) {
+            share.stop()
+            return START_NOT_STICKY
+        }
+        val sharing = share.active
         val where = intent?.getStringExtra(EXTRA_WHERE) ?: "Voice"
         val mic = intent?.getBooleanExtra(EXTRA_MIC, false) == true &&
             ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -39,32 +45,42 @@ class VoiceService : Service() {
         val leave = PendingIntent.getService(
             this, 1, Intent(this, VoiceService::class.java).setAction(ACTION_LEAVE), PendingIntent.FLAG_IMMUTABLE,
         )
+        val stopShare = PendingIntent.getService(
+            this, 2, Intent(this, VoiceService::class.java).setAction(ACTION_STOP_SHARE), PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = NotificationCompat.Builder(this, Notifier.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("In voice: $where")
-            .setContentText(if (mic) "Your microphone is on." else "You're muted.")
+            .setContentText(if (sharing) "You're sharing your screen." else if (mic) "Your microphone is on." else "You're muted.")
             .setContentIntent(open)
+            .apply { if (sharing) addAction(0, "Stop sharing", stopShare) }
             .addAction(0, "Leave", leave)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .build()
+        val capture = if (sharing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
         val type = if (Build.VERSION.SDK_INT >= 30) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-        } else 0
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                capture
+        } else capture
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
         } catch (e: Exception) {
             CrashLog.note(this, "VoiceService.startForeground", e)
+            share.stop()
             stopSelf()
             return START_NOT_STICKY
         }
+        // Android only lets the capture begin once this service says it's capturing.
+        if (sharing) share.serviceReady()
         return START_NOT_STICKY
     }
 
     companion object {
         private const val NOTIFICATION_ID = 3
         private const val ACTION_LEAVE = "io.github.idea90.cordial.voice.LEAVE"
+        private const val ACTION_STOP_SHARE = "io.github.idea90.cordial.voice.STOP_SHARE"
         private const val EXTRA_WHERE = "where"
         private const val EXTRA_MIC = "mic"
 

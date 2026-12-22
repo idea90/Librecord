@@ -4,6 +4,8 @@ package io.github.idea90.cordial.data
 object Permissions {
     const val ADMINISTRATOR = 1L shl 3
     const val VIEW_CHANNEL = 1L shl 10
+    const val STREAM = 1L shl 9
+    const val USE_SOUNDBOARD = 1L shl 42
     const val SEND_MESSAGES = 1L shl 11
     const val MANAGE_MESSAGES = 1L shl 13
     const val ATTACH_FILES = 1L shl 15

@@ -98,15 +98,29 @@ impl Cipher {
         Ok(plain[ext_body..].to_vec())
     }
 
-    /// Builds an outgoing packet from a 12-byte RTP header, a payload and a nonce counter.
-    pub fn encrypt_rtp(&self, header12: &[u8], payload: &[u8], nonce: u32) -> Result<Vec<u8>, String> {
-        if header12.len() != FIXED_HEADER {
-            return Err(format!("RTP header must be 12 bytes, got {}", header12.len()));
+    /// Decrypts a received RTCP packet: its first 8 bytes are clear, the rest is sealed. Returns both.
+    pub fn decrypt_rtcp(&self, packet: &[u8]) -> Result<Vec<u8>, String> {
+        const CLEAR: usize = 8;
+        if packet.len() < CLEAR + TAG + 4 {
+            return Err("packet too short".into());
+        }
+        let (rest, counter) = packet.split_at(packet.len() - 4);
+        let (aad, ct) = rest.split_at(CLEAR);
+        let mut out = aad.to_vec();
+        out.extend(self.open(counter, aad, ct)?);
+        Ok(out)
+    }
+
+    /// Builds an outgoing packet from its clear header, a payload and a nonce counter. The header is
+    /// 12 bytes for RTP, 16 with an extension preamble, and 8 for RTCP.
+    pub fn encrypt_rtp(&self, header: &[u8], payload: &[u8], nonce: u32) -> Result<Vec<u8>, String> {
+        if !matches!(header.len(), 8 | 12 | 16) {
+            return Err(format!("header must be 8, 12 or 16 bytes, got {}", header.len()));
         }
         let counter = nonce.to_be_bytes();
-        let sealed = self.seal(&counter, header12, payload)?;
-        let mut out = Vec::with_capacity(FIXED_HEADER + sealed.len() + 4);
-        out.extend_from_slice(header12);
+        let sealed = self.seal(&counter, header, payload)?;
+        let mut out = Vec::with_capacity(header.len() + sealed.len() + 4);
+        out.extend_from_slice(header);
         out.extend_from_slice(&sealed);
         out.extend_from_slice(&counter);
         Ok(out)
@@ -131,6 +145,20 @@ mod tests {
             assert_eq!(&pkt[..12], &HEADER);
             assert_eq!(&pkt[pkt.len() - 4..], &0xDEADBEEFu32.to_be_bytes());
             assert_eq!(c.decrypt_rtp(&pkt).unwrap(), b"opus frame");
+        }
+    }
+
+    #[test]
+    fn extension_and_rtcp_round_trip() {
+        for c in both() {
+            let mut h = HEADER.to_vec();
+            h[0] = 0x90;
+            h.extend([0xBE, 0xDE, 0, 1]);
+            let pkt = c.encrypt_rtp(&h, b"\x62\0\0\0video", 9).unwrap();
+            assert_eq!(c.decrypt_rtp(&pkt).unwrap(), b"video");
+            let head = [0x80, 200, 0, 6, 0, 0, 0, 1];
+            let pkt = c.encrypt_rtp(&head, &[5; 20], 10).unwrap();
+            assert_eq!(c.decrypt_rtcp(&pkt).unwrap(), [&head[..], &[5; 20]].concat());
         }
     }
 

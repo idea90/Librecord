@@ -20,6 +20,11 @@ class VoiceSettings(context: Context) {
         private set
     @JvmName("changeSounds") fun setSounds(v: Boolean) { sounds = v; sp.edit().putBoolean("sounds", v).apply() }
 
+    /** Hear soundboard sounds people play in the call. */
+    var soundboard by mutableStateOf(sp.getBoolean("soundboard", true))
+        private set
+    @JvmName("changeSoundboard") fun setSoundboard(v: Boolean) { soundboard = v; sp.edit().putBoolean("soundboard", v).apply() }
+
     /** How loud (dBFS) you must be before your voice is sent. Lower picks up quieter speech. */
     var threshold by mutableFloatStateOf(sp.getFloat("threshold", DEFAULT_THRESHOLD))
         private set

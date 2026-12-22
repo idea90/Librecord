@@ -300,6 +300,12 @@ fun CallScreen(
                 }
             }
             if (s.phase == VoiceManager.Phase.CONNECTED && c.voice.settings.pushToTalk) TalkButton(c)
+            if (s.phase == VoiceManager.Phase.CONNECTED) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                // Not over the lock screen.
+                if (onChat != null) ShareControl(c, s)
+                SoundsControl(c, s)
+                OutputControl(c, true)
+            }
             Controls(c, s)
         }
     }
@@ -363,7 +369,10 @@ private fun PersonTile(
             (if (onClick != null) Modifier.clickable(onClickLabel = if (mine) "Profile" else "Volume and profile", onClick = onClick) else Modifier).padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Box(Modifier.graphicsLayer { scaleX = size; scaleY = size }) { if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp)) }
+            Box(Modifier.graphicsLayer { scaleX = size; scaleY = size }) {
+                if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp))
+                EffectBubble(c, v.userId, Modifier.align(Alignment.TopEnd))
+            }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val dim = MaterialTheme.colorScheme.onSurfaceVariant
                 AnimatedVisibility(muted || deafened) { Icon(Icons2.MicOff, contentDescription = "Muted", tint = dim, modifier = Modifier.padding(end = 4.dp).size(16.dp)) }
@@ -398,13 +407,12 @@ private fun Controls(c: DiscordClient, s: VoiceManager.Status) {
             if (deaf) Icons2.HeadsetOff else Icons2.Headset, if (deaf) "Undeafen" else "Deafen",
             if (deaf) scheme.primary else scheme.surfaceContainerHighest, if (deaf) scheme.onPrimary else scheme.onSurface, connected,
         ) { c.voice.toggleDeafen(!deaf) }
-        OutputControl(c, connected)
         RoundControl(Icons2.CallEnd, "Leave", scheme.error, scheme.onError) { c.voice.leave() }
     }
 }
 
 @Composable
-private fun RoundControl(icon: ImageVector, label: String, bg: Color, fg: Color, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun RoundControl(icon: ImageVector, label: String, bg: Color, fg: Color, enabled: Boolean = true, onClick: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "press")

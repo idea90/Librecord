@@ -29,6 +29,8 @@ object Dave {
     @JvmStatic external fun privacyCode(handle: Long): String?
     @JvmStatic external fun verificationCode(handle: Long, userId: Long): String
     @JvmStatic external fun encryptOpus(handle: Long, packet: ByteArray): ByteArray
+    /** One H.264 frame, with start codes. */
+    @JvmStatic external fun encryptH264(handle: Long, frame: ByteArray): ByteArray
     /** [mediaType] is 0 for audio, 1 for video. */
     @JvmStatic external fun decrypt(handle: Long, userId: Long, mediaType: Int, packet: ByteArray): ByteArray
     @JvmStatic external fun setPassthrough(handle: Long, on: Boolean, expirySecs: Int)

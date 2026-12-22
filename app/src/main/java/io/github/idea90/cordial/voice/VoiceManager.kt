@@ -26,6 +26,8 @@ class VoiceManager(
     private val userAgent: String,
     /** A channel's name for the "In voice" notification. */
     private val channelName: (String) -> String? = { null },
+    /** Shows a message to the user. */
+    private val say: (String) -> Unit = {},
 ) {
     enum class Phase { JOINING, CONNECTING, CONNECTED, FAILED }
 
@@ -74,6 +76,14 @@ class VoiceManager(
 
     val settings = VoiceSettings(appContext)
 
+    /** Sharing your screen in this call. */
+    val share: ScreenShare = ScreenShare(
+        appContext, sendGatewayOp, myId, userAgent, sessionId = { sessionId }, say = say, changed = { updateService() },
+    )
+
+    /** Silences the soundboard; set by its owner. */
+    var onQuiet: () -> Unit = {}
+
     /** Push to talk: whether you're holding the button. */
     @Volatile var holdingTalk = false
 
@@ -111,6 +121,8 @@ class VoiceManager(
      */
     fun join(guildId: String?, channelId: String, openMic: Boolean = false) {
         if (status?.channelId == channelId && status?.phase != Phase.FAILED) return
+        share.stop()
+        onQuiet()
         closeConnection()
         sessionId = null
         server = null
@@ -147,6 +159,7 @@ class VoiceManager(
         selfDeaf = on
         deafened = on
         conn?.audio?.deafened = on
+        if (on) onQuiet()
         sound(if (on) CallSounds.Sound.MUTE else CallSounds.Sound.UNMUTE)
         applyMic()
         sendState()
@@ -255,7 +268,7 @@ class VoiceManager(
             selfTalking = false
             mic = null
         }
-        VoiceService.update(appContext, status?.let { s -> where(s) }, micOn = mic != null)
+        updateService()
     }
 
     // ---- Where the sound goes ----
@@ -371,6 +384,8 @@ class VoiceManager(
             ch == null -> if (s.phase != Phase.JOINING) { ended(); status = null }
             // Moved to another channel: the server sends a new voice server too.
             ch != s.channelId -> {
+                share.stop()
+                onQuiet()
                 closeConnection()
                 server = null
                 status = s.copy(channelId = ch, phase = Phase.JOINING, error = null)
@@ -438,6 +453,7 @@ class VoiceManager(
                 applyMic()
             }
             is VoiceConnection.State.Closed -> {
+                share.stop()
                 closeConnection()
                 status = s.copy(phase = Phase.FAILED, error = st.reason)
             }
@@ -464,6 +480,8 @@ class VoiceManager(
 
     /** Fully out of voice: back to normal audio and no notification. */
     private fun ended() {
+        share.stop(ending = true)
+        onQuiet()
         closeConnection()
         holdingTalk = false
         connectedAt = null
@@ -471,6 +489,8 @@ class VoiceManager(
         VoiceService.update(appContext, null, micOn = false)
         screenOpen = false
     }
+
+    private fun updateService() = VoiceService.update(appContext, status?.let { where(it) }, micOn = mic != null)
 
     private fun where(s: Status): String = channelName(s.channelId) ?: "Voice"
 

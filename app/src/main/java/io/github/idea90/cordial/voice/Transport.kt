@@ -32,6 +32,12 @@ object Transport {
      */
     @JvmStatic external fun decryptRtp(handle: Long, packet: ByteArray, length: Int): ByteArray?
 
-    /** Builds a ready-to-send packet from a 12-byte RTP [header], the [payload] and a counter [nonce]. */
+    /** Decrypts an RTCP packet, whole: its 8 clear bytes, then the reports. Null when it's not ours. */
+    @JvmStatic external fun decryptRtcp(handle: Long, packet: ByteArray, length: Int): ByteArray?
+
+    /**
+     * Builds a ready-to-send packet from its clear [header] (12 bytes for RTP, 16 with an extension,
+     * 8 for RTCP), the [payload] and a counter [nonce], which must never repeat for one key.
+     */
     @JvmStatic external fun encryptRtp(handle: Long, header: ByteArray, payload: ByteArray, nonce: Int): ByteArray
 }

@@ -13,7 +13,7 @@ use std::num::NonZeroU16;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
-use davey::{DaveSession, MediaType, ProposalsOperationType};
+use davey::{Codec, DaveSession, MediaType, ProposalsOperationType};
 use jni::objects::{JByteArray, JClass, JLongArray, JObject};
 use jni::sys::{jboolean, jbyteArray, jint, jlong, jlongArray, jobjectArray, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
@@ -335,5 +335,33 @@ pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_encryptRtp(
         let pl = bytes(env, &payload)?;
         let out = c.encrypt_rtp(&hd, &pl, nonce as u32)?;
         out_bytes(env, &out)
+    })
+}
+
+/// End-to-end encrypts one H.264 frame (Annex B, with start codes).
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Dave_encryptH264(
+    mut env: JNIEnv, _: JClass, h: jlong, frame: JByteArray,
+) -> jbyteArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let p = bytes(env, &frame)?;
+        let out = lock(session(h)?).encrypt(MediaType::VIDEO, Codec::H264, &p).map_err(err)?.into_owned();
+        out_bytes(env, &out)
+    })
+}
+
+/// Like `decryptRtp`, for RTCP: returns the whole packet, decrypted, or null.
+#[no_mangle]
+pub extern "system" fn Java_io_github_idea90_cordial_voice_Transport_decryptRtcp(
+    mut env: JNIEnv, _: JClass, h: jlong, packet: JByteArray, length: jint,
+) -> jbyteArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let c = cipher(h)?;
+        let p = bytes(env, &packet)?;
+        let n = usize::try_from(length).unwrap_or(0).min(p.len());
+        match c.decrypt_rtcp(&p[..n]) {
+            Ok(out) => out_bytes(env, &out),
+            Err(_) => Ok(std::ptr::null_mut()),
+        }
     })
 }

@@ -167,7 +167,11 @@ class DiscordClient(context: Context, val userAgent: String) {
     val voice = io.github.idea90.cordial.voice.VoiceManager(
         appContext, { op, d -> gateway?.sendOp(op, d) }, { me?.id }, userAgent,
         channelName = { id -> channel(id)?.let { if (it.isDm) it.title else it.name } },
+        say = { notice = it },
     )
+
+    val soundboard = io.github.idea90.cordial.voice.Soundboard(appContext, scope, voice) { gid -> api { it.soundboardSounds(gid) } }
+        .also { b -> voice.onQuiet = { b.stop() } }
 
     /** Set by the app to ring for an incoming call, and to stop (null). */
     var onIncomingCall: ((Channel?) -> Unit)? = null
@@ -2270,6 +2274,11 @@ class DiscordClient(context: Context, val userAgent: String) {
                     calls.onCall(ch, rung)
                 }
             }
+            "STREAM_CREATE" -> scope.launch { voice.share.onStreamCreate(d) }
+            "STREAM_UPDATE" -> scope.launch { voice.share.onStreamUpdate(d) }
+            "STREAM_SERVER_UPDATE" -> scope.launch { voice.share.onStreamServerUpdate(d) }
+            "STREAM_DELETE" -> scope.launch { voice.share.onStreamDelete(d) }
+            "VOICE_CHANNEL_EFFECT_SEND" -> scope.launch { soundboard.onEffect(d) }
             "CALL_DELETE" -> {
                 val ch = d.optString("channel_id")
                 scope.launch {

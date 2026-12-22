@@ -210,6 +210,16 @@ class Rest(private val token: String, private val userAgent: String) {
         call { request("/channels/$channelId/typing").post(ByteArray(0).toRequestBody(null)).build() }
     }
 
+    /** Soundboard sounds: Discord's own, or a server's. */
+    suspend fun soundboardSounds(guildId: String?): JSONArray =
+        if (guildId == null) JSONArray(call { request("/soundboard-default-sounds").get().build() })
+        else JSONObject(call { request("/guilds/$guildId/soundboard-sounds").get().build() }).optJSONArray("items") ?: JSONArray()
+
+    suspend fun playSound(channelId: String, soundId: String, guildId: String?) {
+        val body = JSONObject().put("sound_id", soundId).put("source_guild_id", guildId ?: JSONObject.NULL)
+        call { request("/channels/$channelId/send-soundboard-sound").post(jsonBody(body)).build() }
+    }
+
     /** Rings everyone in a DM or group. A call must already be going on there. */
     suspend fun ring(channelId: String) {
         call { request("/channels/$channelId/call/ring").post(jsonBody(JSONObject().put("recipients", JSONObject.NULL))).build() }
