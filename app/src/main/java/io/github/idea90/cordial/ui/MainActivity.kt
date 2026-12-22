@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -252,27 +253,34 @@ private fun Home(c: DiscordClient, pendingChannel: String?, onOpened: () -> Unit
                 androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     CordialTheme(c.prefs, accentOverride = serverAccent) {
-                        RouteContent(c, route, arg, nav, pickChat = true)
+                        ScreenTransition(route, stack.size) { r -> RouteContent(c, r, r?.substringAfter('/', "").orEmpty(), nav, pickChat = true) }
                     }
                 }
             }
         } else CordialTheme(c.prefs, accentOverride = serverAccent) {
-            RouteContent(c, route, arg, nav, pickChat = false)
+            ScreenTransition(route, stack.size) { r -> RouteContent(c, r, r?.substringAfter('/', "").orEmpty(), nav, pickChat = false) }
         }
         }
         }
         CordialTheme(c.prefs) {
             Box(Modifier.fillMaxSize()) {
                 val incoming = c.calls.incoming
-                when {
-                    c.voice.screenOpen && c.voice.status != null -> CallScreen(
+                val inVoice = c.voice.status != null
+                val callOpen = c.voice.screenOpen && inVoice
+                AnimatedVisibility(inVoice && !callOpen && incoming == null, Modifier.align(Alignment.BottomCenter), enter = barEnter, exit = barExit) {
+                    VoiceBar(c)
+                }
+                AnimatedVisibility(callOpen, enter = coverEnter, exit = coverExit) {
+                    CallScreen(
                         c,
                         onChat = { id -> c.voice.screenOpen = false; if (nav.top != "chat/$id") nav.openChannel(id) },
                         onProfile = { user, guild -> nav.openProfile(user, guild) },
                     )
-                    incoming == null -> VoiceBar(c, Modifier.align(Alignment.BottomCenter))
                 }
-                if (incoming != null) IncomingCallBar(c, incoming, Modifier.align(Alignment.BottomCenter))
+                val shown = rememberLast(incoming)
+                AnimatedVisibility(incoming != null, Modifier.align(Alignment.BottomCenter), enter = barEnter, exit = barExit) {
+                    if (shown != null) IncomingCallBar(c, shown)
+                }
             }
         }
         nav.profile?.let { (uid, gid) -> ProfileSheet(c, uid, gid) { nav.profile = null } }

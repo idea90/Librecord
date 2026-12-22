@@ -8,10 +8,24 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -54,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.idea90.cordial.data.DiscordClient
@@ -150,7 +167,7 @@ fun IncomingCallScreen(c: DiscordClient, channelId: String, onAnswer: () -> Unit
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                ch?.recipients?.firstOrNull()?.let { Avatar(it, 128.dp) }
+                ch?.recipients?.firstOrNull()?.let { RingingPulse(TalkGreen) { Avatar(it, 128.dp) } }
                 Text(
                     ch?.title ?: "Someone", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -168,7 +185,7 @@ fun IncomingCallScreen(c: DiscordClient, channelId: String, onAnswer: () -> Unit
 /** A small floating bar while you're in voice. Tap it for the full call screen. */
 @Composable
 fun VoiceBar(c: DiscordClient, modifier: Modifier = Modifier) {
-    val s = c.voice.status ?: return
+    val s = rememberLast(c.voice.status) ?: return
     val connected = s.phase == VoiceManager.Phase.CONNECTED
     val failed = s.phase == VoiceManager.Phase.FAILED
     val line = when (s.phase) {
@@ -203,7 +220,7 @@ fun VoiceBar(c: DiscordClient, modifier: Modifier = Modifier) {
             if (connected) {
                 val off = c.voice.muted || c.voice.deafened
                 IconButton(onClick = rememberMicToggle(c)) {
-                    Icon(if (off) Icons2.MicOff else Icons2.Mic, contentDescription = if (off) "Unmute" else "Mute")
+                    SwapIcon(if (off) Icons2.MicOff else Icons2.Mic, if (off) "Unmute" else "Mute", LocalContentColor.current, 24.dp)
                 }
             }
             IconButton(onClick = { c.voice.leave() }) {
@@ -220,7 +237,7 @@ fun CallScreen(
     /** Open the call's chat, or someone's profile; null over the lock screen, where those stay hidden. */
     onChat: ((String) -> Unit)? = null, onProfile: ((userId: String, guildId: String?) -> Unit)? = null,
 ) {
-    val s = c.voice.status ?: return
+    val s = rememberLast(c.voice.status) ?: return // still drawn while it slides away
     val me = c.me?.id
     var volumeFor by remember { mutableStateOf<String?>(null) }
     var showCode by remember { mutableStateOf(false) }
@@ -262,6 +279,7 @@ fun CallScreen(
                 items(people, key = { it.userId }) { v ->
                     val mine = v.userId == me
                     PersonTile(
+                        Modifier.animateItem(),
                         c, s.guildId, v, mine,
                         // Your own switches, not Discord's echo of them, so they answer at once.
                         muted = if (mine) c.voice.muted || c.voice.deafened else v.selfMute,
@@ -272,9 +290,9 @@ fun CallScreen(
                 }
                 items(ringing, key = { "ring:$it" }) { id ->
                     val u = c.user(id)
-                    Surface(Modifier.fillMaxWidth().heightIn(min = 150.dp).alpha(0.6f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(Modifier.animateItem().fillMaxWidth().heightIn(min = 150.dp).alpha(0.7f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp))
+                            RingingPulse(TalkGreen) { if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp)) }
                             Text(u?.let { c.nameIn(null, it) } ?: "Someone", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Ringing…", style = MaterialTheme.typography.labelMedium)
                         }
@@ -310,43 +328,46 @@ private fun StatusLine(s: VoiceManager.Status, people: Int, ringing: Boolean) {
         s.phase == VoiceManager.Phase.FAILED -> "Couldn't connect"
         people <= 1 -> if (ringing) "Ringing…" else "You're the only one here"
         s.daveVersion > 0 && !s.encrypted -> "Setting up encryption…"
-        else -> return
+        else -> null
     }
-    Row(
+    val shown = rememberLast(text)
+    AnimatedVisibility(text != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (busy) CircularProgressIndicator(Modifier.padding(end = 10.dp).size(16.dp), strokeWidth = 2.dp)
         Text(
-            text, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+            shown.orEmpty(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
             color = if (s.error != null || s.phase == VoiceManager.Phase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
+    } }
 }
 
 /** One person: a green outline while they talk, and badges when they're muted or deafened. */
 @Composable
 private fun PersonTile(
-    c: DiscordClient, guildId: String?, v: VoiceState, mine: Boolean,
+    modifier: Modifier, c: DiscordClient, guildId: String?, v: VoiceState, mine: Boolean,
     muted: Boolean, deafened: Boolean, talking: Boolean, onClick: (() -> Unit)?,
 ) {
     val u = c.user(v.userId)
     val name = u?.let { c.nameIn(guildId, it) } ?: "Someone"
     val ring by animateColorAsState(if (talking && !muted) TalkGreen else Color.Transparent, label = "talking")
     val shape = RoundedCornerShape(20.dp)
+    // Whoever talks grows a little.
+    val size by animateFloatAsState(if (talking && !muted) 1.07f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "size")
     Surface(
-        Modifier.fillMaxWidth().heightIn(min = 150.dp).border(3.dp, ring, shape),
+        modifier.fillMaxWidth().heightIn(min = 150.dp).border(3.dp, ring, shape),
         shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             (if (onClick != null) Modifier.clickable(onClickLabel = if (mine) "Profile" else "Volume and profile", onClick = onClick) else Modifier).padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp))
+            Box(Modifier.graphicsLayer { scaleX = size; scaleY = size }) { if (u != null) Avatar(u, 76.dp) else Box(Modifier.size(76.dp)) }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val dim = MaterialTheme.colorScheme.onSurfaceVariant
-                if (muted || deafened) Icon(Icons2.MicOff, contentDescription = "Muted", tint = dim, modifier = Modifier.padding(end = 4.dp).size(16.dp))
-                if (deafened) Icon(Icons2.HeadsetOff, contentDescription = "Deafened", tint = dim, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+                AnimatedVisibility(muted || deafened) { Icon(Icons2.MicOff, contentDescription = "Muted", tint = dim, modifier = Modifier.padding(end = 4.dp).size(16.dp)) }
+                AnimatedVisibility(deafened) { Icon(Icons2.HeadsetOff, contentDescription = "Deafened", tint = dim, modifier = Modifier.padding(end = 4.dp).size(16.dp)) }
                 Text(if (mine) "$name (you)" else name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -384,9 +405,13 @@ private fun Controls(c: DiscordClient, s: VoiceManager.Status) {
 
 @Composable
 private fun RoundControl(icon: ImageVector, label: String, bg: Color, fg: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "press")
+    val fill by animateColorAsState(if (enabled) bg else bg.copy(alpha = 0.4f), label = "fill")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(onClick = onClick, enabled = enabled, shape = CircleShape, color = if (enabled) bg else bg.copy(alpha = 0.4f), modifier = Modifier.size(64.dp)) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(28.dp)) }
+        Surface(onClick = onClick, enabled = enabled, shape = CircleShape, color = fill, interactionSource = touch, modifier = Modifier.size(64.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
+            Box(contentAlignment = Alignment.Center) { SwapIcon(icon, label, fg, 28.dp) }
         }
         Text(label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -432,17 +457,19 @@ private fun TalkButton(c: DiscordClient) {
     val scheme = MaterialTheme.colorScheme
     val ready = !c.voice.muted && !c.voice.deafened
     var held by remember { mutableStateOf(false) }
+    val fill by animateColorAsState(if (held) TalkGreen else scheme.surfaceContainerHighest, label = "talk")
+    val scale by animateFloatAsState(if (held) 0.96f else 1f, spring(dampingRatio = 0.6f), label = "hold")
     // Leaving the screen lets go of the button.
     DisposableEffect(Unit) { onDispose { c.voice.holdingTalk = false } }
     LaunchedEffect(ready) { if (!ready) { held = false; c.voice.holdingTalk = false } }
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 72.dp).pointerInput(ready) {
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 72.dp).graphicsLayer { scaleX = scale; scaleY = scale }.pointerInput(ready) {
             if (ready) detectTapGestures(onPress = {
                 held = true; c.voice.holdingTalk = true
                 try { tryAwaitRelease() } finally { held = false; c.voice.holdingTalk = false }
             })
         },
-        shape = RoundedCornerShape(24.dp), color = if (held) TalkGreen else scheme.surfaceContainerHighest,
+        shape = RoundedCornerShape(24.dp), color = fill,
     ) {
         Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -471,4 +498,14 @@ private fun outputIcon(o: VoiceManager.Output) = when (o) {
     VoiceManager.Output.SPEAKER -> Icons2.Volume
     VoiceManager.Output.EARPIECE -> Icons2.Phone
     VoiceManager.Output.HEADSET -> Icons2.Headset
+}
+
+/** An icon that pops when it changes, like mute to unmute. */
+@Composable
+private fun SwapIcon(icon: ImageVector, label: String, tint: Color, size: Dp) {
+    AnimatedContent(
+        icon to label,
+        transitionSpec = { (scaleIn(initialScale = 0.5f) + fadeIn()).togetherWith(scaleOut(targetScale = 0.5f) + fadeOut()) },
+        contentKey = { it.first.name }, label = "icon",
+    ) { (i, l) -> Icon(i, contentDescription = l, tint = tint, modifier = Modifier.size(size)) }
 }

@@ -2,6 +2,7 @@
 
 package io.github.idea90.cordial.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -103,7 +104,6 @@ fun BrowseScreen(c: DiscordClient) {
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
     var accountSheet by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
-    val onChats = nav.place == "@me"
     LaunchedEffect(nav.place) { if (nav.place != "@me") nav.lastGuild = nav.place }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -118,12 +118,14 @@ fun BrowseScreen(c: DiscordClient) {
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(topStart = 24.dp),
                 ) {
-                    val g = c.guild(nav.place)
-                    when {
-                        !c.ready -> CenterNote("Loading your servers…", loading = true)
-                        onChats -> ChatsPane(c, nav, onMenu = { channelMenu = it })
-                        g == null -> CenterNote("Pick a server on the left.")
-                        else -> ChannelList(c, g, nav, top = 0.dp, bottom = 16.dp, onGuildMenu = { guildMenu = g.id }, onMenu = { channelMenu = it })
+                    AnimatedContent(if (c.ready) nav.place else null, transitionSpec = { riseAndFade() }, label = "pane") { place ->
+                        val g = place?.let { c.guild(it) }
+                        when {
+                            place == null -> CenterNote("Loading your servers…", loading = true)
+                            place == "@me" -> ChatsPane(c, nav, onMenu = { channelMenu = it })
+                            g == null -> CenterNote("Pick a server on the left.")
+                            else -> ChannelList(c, g, nav, top = 0.dp, bottom = 16.dp, onGuildMenu = { guildMenu = g.id }, onMenu = { channelMenu = it })
+                        }
                     }
                 }
             }
@@ -331,7 +333,9 @@ private fun ChatsPane(c: DiscordClient, nav: Nav, onMenu: (Channel) -> Unit) {
                     }
                 }
                 items(shown, key = { it.id }) { ch ->
+                    Box(Modifier.animateItem()) {
                     DmRow(c, ch, onClick = { nav.openChannel(ch.id) }, onLongClick = { onMenu(ch) })
+                    }
                 }
                 if (channelHits.isNotEmpty()) {
                     item(key = "hits-label") {

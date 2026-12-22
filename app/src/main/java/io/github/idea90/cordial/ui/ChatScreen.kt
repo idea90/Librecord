@@ -339,6 +339,16 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
         out
     }
 
+    // Messages that come in while you're here rise into place, once each. Your own did when you sent it.
+    val atOpen = remember(channelId) { mutableStateOf<String?>(null) }
+    val risen = remember(channelId) { HashSet<String>() }
+    LaunchedEffect(channelId, messages.isEmpty()) { if (atOpen.value == null) atOpen.value = messages.lastOrNull()?.id }
+    fun rises(m: Message): Boolean {
+        val from = atOpen.value ?: return false
+        if (m.author.id == c.me?.id && !m.pending) return false
+        return (m.pending || idCompare(m.id, from) > 0) && risen.add(m.id)
+    }
+
     // Load older messages near the top, newer ones near the bottom when viewing the past.
     LaunchedEffect(channelId) {
         snapshotFlow {
@@ -406,7 +416,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
             ) {
                     items(rows, key = { it.key }) { row ->
                         when (row) {
-                            is Row2.Msg -> MessageItem(
+                            is Row2.Msg -> Box(Modifier.riseIn(remember(row.key) { rises(row.m) })) { MessageItem(
                                 c, row.m, row.grouped,
                                 onLongPress = { actionsFor = row.m },
                                 onOpenImage = { viewImage = it },
@@ -416,7 +426,7 @@ private fun ChatContent(c: DiscordClient, channelId: String, channel: Channel?, 
                                     { editing = null; replyTo = row.m }
                                 },
                                 onSwipeBack = onBack,
-                            )
+                            ) }
                             is Row2.Day -> DayDivider(row.ts)
                             is Row2.NewLine -> NewDivider()
                         }

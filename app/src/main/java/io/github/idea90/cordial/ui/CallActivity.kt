@@ -39,11 +39,11 @@ class CallActivity : ComponentActivity() {
                     // Only if it's still ringing, so an old notification can't start a call.
                     if (c.calls.incoming == id) answerCall(id)
                 }
-                when {
-                    incoming != null -> IncomingCallScreen(c, incoming, onAnswer = { answerCall(incoming) })
-                    status != null -> CallScreen(c, onMinimize = { finish() })
-                    answer == null -> LaunchedEffect(Unit) { finish() }
+                androidx.compose.animation.Crossfade(incoming to (status != null), label = "call") { (ringing, inCall) ->
+                    if (ringing != null) IncomingCallScreen(c, ringing, onAnswer = { answerCall(ringing) })
+                    else if (inCall) CallScreen(c, onMinimize = { finish() })
                 }
+                if (incoming == null && status == null && answer == null) LaunchedEffect(Unit) { finish() }
             }
         }
     }
