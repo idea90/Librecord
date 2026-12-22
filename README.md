@@ -24,4 +24,4 @@ Not yet: voice and video calls.
 GitHub Actions builds the APK on every push to `main` and puts it in the `latest` release as `Librecord.apk`.
 Locally: `./gradlew assembleRelease` (JDK 17 and the Android SDK).
 
-The repo has a test signing key (`app/cordial.keystore`) so each build installs over the last one.
+Releases are signed with a private key kept in GitHub Secrets (`sign-release.sh`). `app/cordial.keystore` is only a public test key for local builds and pull requests; those don't install over a release.

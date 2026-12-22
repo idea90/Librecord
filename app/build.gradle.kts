@@ -18,7 +18,7 @@ android {
     }
 
     signingConfigs {
-        // Test key kept in the repo so every build installs over the last one.
+        // Public test key. Releases are signed again with the private key; see sign-release.sh.
         create("cordial") {
             storeFile = file("cordial.keystore")
             storePassword = "cordial"

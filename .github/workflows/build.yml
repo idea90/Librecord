@@ -31,10 +31,26 @@ jobs:
       - name: Test and build
         run: |
           chmod +x gradlew
+          # Test builds on phones went past the run number, so releases count from 200 (run 128).
+          export GITHUB_RUN_NUMBER=$((GITHUB_RUN_NUMBER + 72))
+          echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk Librecord.apk
+
+      # Pull requests keep the public test key: they are never published and may not see the secrets.
+      - name: Sign with the private key
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          export SIGNING_KEY="$RUNNER_TEMP/release.p12" SIGNING_PASSWORD_FILE="$RUNNER_TEMP/password"
+          trap 'rm -f "$SIGNING_KEY" "$SIGNING_PASSWORD_FILE"' EXIT
+          (umask 077; base64 -d <<< "$SIGNING_KEY_BASE64" > "$SIGNING_KEY"; printf %s "$SIGNING_PASSWORD" > "$SIGNING_PASSWORD_FILE")
+          export APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          ./sign-release.sh app/build/outputs/apk/release/app-release.apk Librecord.apk
 
       - name: Check the APK
         run: |
@@ -75,5 +91,5 @@ jobs:
           gh release create latest Librecord.apk \
             --target "$GITHUB_SHA" \
             --title "Librecord (latest build)" \
-            --notes "Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Download Librecord.apk below and open it on your phone to install."
+            --notes "Build ${BUILD_NUMBER} from ${GITHUB_SHA::7}. Download Librecord.apk below and open it on your phone to install."
 
