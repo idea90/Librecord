@@ -76,6 +76,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -193,6 +194,12 @@ private fun rememberVideoState(url: String, loop: Boolean): VideoState {
     }
     // Leaving the app pauses; nothing plays in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { if (!loop) state.player.pause() }
+    // GIFs keep moving under a dialog or in split screen, but must stop once the app is out of sight:
+    // the live connection keeps the app running, so they would decode all night with the screen off.
+    LifecycleStartEffect(state) {
+        if (loop) state.player.play()
+        onStopOrDispose { state.player.pause() }
+    }
     return state
 }
 
